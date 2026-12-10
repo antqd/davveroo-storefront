@@ -1,4 +1,5 @@
 import { account, refreshAccount, renderAccount } from "./account.js";
+import { catalogView, offers, shownPrice, variantLabel } from "./shop-filters.js";
 
 const $ = selector => document.querySelector(selector);
 const currency = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
@@ -22,7 +23,7 @@ function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 const main = $("#main");
 const dialog = $("#cart");
-const store = { products: [], byId: new Map(), checkoutEnabled: false, shippingPrice: 0, shippingCountries: [], loading: true };
+const store = { products: [], categories: [], byId: new Map(), checkoutEnabled: false, shippingPrice: 0, shippingCountries: [], loading: true };
 const cartKey = "davveroo-store-cart";
 const favoriteKey = "davveroo-store-favorites";
 
@@ -36,8 +37,9 @@ function persist(key, value) {
 }
 
 const savedCart = read(cartKey, {});
-const cart = new Map(Object.entries(savedCart).filter(([id, quantity]) => /^\d+$/.test(id) && Number.isInteger(quantity) && quantity > 0 && quantity <= 20)
-  .map(([id, quantity]) => [Number(id), quantity]));
+const cartKeyPattern = /^[1-9]\d*(?::[1-9]\d*)?$/;
+const cart = new Map(Object.entries(savedCart).filter(([id, quantity]) =>
+  cartKeyPattern.test(id) && Number.isInteger(quantity) && quantity > 0 && quantity <= 20));
 const savedFavorites = read(favoriteKey, []);
 const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites.filter(Number.isInteger) : []);
 let toastTimer;
@@ -45,6 +47,7 @@ let attempt = read("davveroo-store-checkout", null);
 let checkoutBusy = false;
 let orderStatus = null;
 let checkoutMessage = "";
+let filtersOpen = false;
 let orderTimer;
 const paidStatuses = new Set(["paid", "preparing", "shipped"]);
 const regions = new Intl.DisplayNames(["it"], { type: "region" });
@@ -75,18 +78,27 @@ function tile(product) {
   return '<div class="tile-art product-image">' + image + '</div>';
 }
 
-function productCard(product) {
-  const { id, stock, name, category, price } = product;
-  return '<article class="card"><a href="#/product/' + id + '" aria-label="Dettagli: ' + esc(name) + '">' + tile(product) + '</a>' +
+function productCard(product, matching) {
+  const { id, name, category, brand } = product;
+  const variants = matching ?? offers(product);
+  const available = variants.some(variant => variant.stock > 0);
+  const price = shownPrice(product, variants);
+  const matchingChoice = matching?.length === 1 && matching[0].id ? "?variant=" + matching[0].id : "";
+  const productUrl = "#/product/" + id + matchingChoice;
+  const control = product.usesVariants
+    ? '<a class="btn outline" href="' + productUrl + '">Vedi varianti</a>'
+    : '<button type="button" class="btn outline" data-add="' + id + '" ' + (available ? '' : 'disabled') + '>' +
+      (available ? 'Aggiungi' : 'Esaurito') + '</button>';
+  return '<article class="card"><a href="' + productUrl + '" aria-label="Dettagli: ' + esc(name) + '">' + tile(product) + '</a>' +
     '<button type="button" class="icon favorite" data-favorite="' + id + '" aria-label="Preferiti: ' + esc(name) +
     '" aria-pressed="' + favorites.has(id) + '">' + icon("heart") + '</button><div class="card-body"><div class="eyebrow">' +
-    esc(category) + '</div><a href="#/product/' + id + '">' + esc(name) + '</a><div class="card-price"><span>' + cash(price) +
-    '</span><button type="button" class="btn outline" data-add="' + id + '" ' + (stock ? '' : 'disabled') + '>' +
-    (stock ? 'Aggiungi' : 'Esaurito') + '</button></div></div></article>';
+    esc([brand, category].filter(Boolean).join(" · ")) + '</div><a href="' + productUrl + '">' +
+    esc(name) + '</a><div class="card-price"><span>' + (price.range ? 'Da ' : '') + cash(price.value) +
+    '</span>' + control + '</div></div></article>';
 }
 
 function grid(products) {
-  return '<div class="grid">' + products.map(productCard).join("") + '</div>';
+  return '<div class="grid">' + products.map(entry => productCard(entry.product ?? entry, entry.offers)).join("") + '</div>';
 }
 
 function pageHead(title, description = '') {
@@ -103,45 +115,184 @@ function home() {
     (featured.length ? grid(featured) : '<p>Il catalogo è in aggiornamento.</p>') + '</section>';
 }
 
-function shop(params) {
-  const category = params.get("category") ?? "";
-  const query = (params.get("q") || "").trim().slice(0, 100);
-  const sort = params.get("sort") || "new";
-  const normalize = value => value.toLocaleLowerCase("it").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const categories = [...new Set(store.products.map(product => product.category))].sort((a, b) => a.localeCompare(b, "it"));
-  const products = store.products.filter(product => (!category || product.category === category) &&
-    (!query || normalize([product.name, product.category, product.description, product.sku].join(" ")).includes(normalize(query))));
-  if (sort === "asc") products.sort((a, b) => a.price - b.price);
-  if (sort === "desc") products.sort((a, b) => b.price - a.price);
-  const categoryLink = label => {
+function catalogUrl(params) {
+  return '#/shop' + (params.size ? '?' + params : '');
+}
+
+function newCategoryUrl(params, id, legacy) {
+  const next = new URLSearchParams(params);
+  next.delete("cat");
+  next.delete("category");
+  if (id) next.set("cat", id);
+  if (legacy) next.set("category", legacy);
+  return catalogUrl(next);
+}
+
+function facetChoice(group, value, selected) {
+  const checked = selected.get(group.key)?.has(value.value);
+  return '<label class="facet-choice"><input type="checkbox" name="' + esc(group.key) + '" value="' +
+    esc(value.value) + '" ' + (checked ? 'checked' : '') + '><span>' + esc(value.label) +
+    '</span><small aria-label="' + value.count + ' prodotti">' + value.count + '</small></label>';
+}
+
+function activeFacets(params, view) {
+  function chip(label, keys, value) {
     const next = new URLSearchParams(params);
-    if (label) next.set("category", label);
-    else next.delete("category");
-    return '#/shop' + (next.size ? '?' + next : '');
-  };
-  return pageHead(query ? 'Risultati per “' + query + '”' : category || 'Catalogo') +
-    '<div class="wrap catalog"><aside class="filters" aria-label="Filtri"><h2>Categorie</h2>' +
-    ["", ...categories].map(label => '<a href="' + esc(categoryLink(label)) + '" aria-current="' + (category === label) +
-      '">' + esc(label || 'Tutte') + '</a>').join("") + '</aside><section aria-label="Risultati"><div class="toolbar"><span>' +
-    products.length + (products.length === 1 ? ' prodotto' : ' prodotti') + '</span><label>Ordina <select id="sort">' +
+    for (const key of keys) {
+      if (value !== undefined) next.delete(key, value);
+      else next.delete(key);
+    }
+    return '<a href="' + esc(catalogUrl(next)) + '" aria-label="Rimuovi filtro ' + esc(label) + '">' +
+      esc(label) + ' ' + icon("close") + '</a>';
+  }
+  const labels = [];
+  for (const [key, values] of view.selected) {
+    const group = view.facets.find(item => item.key === key);
+    for (const value of values) {
+      const shown = group?.values.find(item => item.value === value)?.label ?? value;
+      const label = (group?.name ?? key.slice(2)) + ': ' + shown;
+      const original = params.getAll(key).find(entry => entry.trim().normalize('NFC').toLocaleLowerCase('it') === value) ?? value;
+      labels.push(chip(label, [key], original));
+    }
+  }
+  if (params.get("stock") === "1") labels.push(chip("Solo disponibili", ["stock"]));
+  if (params.has("min") || params.has("max")) {
+    const minimum = params.get("min");
+    const maximum = params.get("max");
+    const range = [minimum && "da " + minimum + " €", maximum && "fino a " + maximum + " €"].filter(Boolean).join(" ");
+    labels.push(chip("Prezzo " + range, ["min", "max"]));
+  }
+  return labels.length ? '<div class="facet-active" aria-label="Filtri attivi">' + labels.join("") + '</div>' : '';
+}
+
+function shop(params) {
+  const view = catalogView(store.products, store.categories, params);
+  const { results, facets, selected, activeCategory, legacyCategory, query, tree } = view;
+  const sort = params.get("sort") || "new";
+  const currentTitle = activeCategory?.name || legacyCategory || 'Catalogo';
+  const reset = new URLSearchParams(params);
+  for (const key of [...reset.keys()]) if (key.startsWith('f:') || ['min', 'max', 'stock'].includes(key)) reset.delete(key);
+  const applied = [...selected.values()].reduce((count, values) => count + values.size, 0) +
+    ['min', 'max', 'stock'].filter(key => params.has(key)).length;
+  const catLinks = [
+    '<a href="' + esc(newCategoryUrl(params)) + '"' + (!activeCategory && !legacyCategory ? ' aria-current="page"' : '') + '>Tutte le categorie</a>',
+    ...view.categories.map(category => '<a href="' + esc(newCategoryUrl(params, category.id)) + '" title="' +
+      esc(tree.label(category.id)) + '"' + (category.id === activeCategory?.id ? ' aria-current="page"' : '') + '>' +
+      ' '.repeat(Math.max(0, tree.path(category.id).length - 1)) + esc(category.name) + '</a>'),
+    ...view.legacy.map(name => '<a href="' + esc(newCategoryUrl(params, null, name)) + '"' +
+      (name === legacyCategory ? ' aria-current="page"' : '') + '>' + esc(name) + '</a>'),
+  ].join("");
+  const priceFields = '<fieldset class="facet-price"><legend>Prezzo</legend><div><label>Da (€)<input name="min" type="number" step="0.01" min="0" max="99999.99" value="' +
+    esc(params.get("min") || "") + '"></label><label>A (€)<input name="max" type="number" step="0.01" min="0" max="99999.99" value="' +
+    esc(params.get("max") || "") + '"></label></div><button class="btn outline" type="submit">Applica prezzo</button><small id="facet-price-error" role="status"></small></fieldset>';
+  const checkbox = '<label class="facet-choice"><input type="checkbox" name="stock" value="1" ' +
+    (params.get("stock") === "1" ? 'checked' : '') + '><span>Solo disponibili</span></label>';
+  const groups = facets.map(group => '<fieldset class="facet-group"><legend>' + esc(group.name) + '</legend><div class="facet-options">' +
+    group.values.map(value => facetChoice(group, value, selected)).join("") + '</div></fieldset>').join("");
+  const refined = applied ? '<a class="facet-reset" href="' + esc(catalogUrl(reset)) + '">Azzera filtri</a>' : '';
+  return pageHead(query ? 'Risultati per “' + query + '”' : currentTitle) +
+    '<div class="wrap catalog catalog-faceted"><aside class="filters facet-panel" aria-label="Filtri"><button type="button" id="facet-toggle" class="btn outline" aria-expanded="' +
+    filtersOpen + '" aria-controls="facet-body">Filtri' + (applied ? ' (' + applied + ')' : '') + '</button><div id="facet-body" data-open="' + filtersOpen +
+    '"><div class="facet-heading"><h2>Filtri</h2>' + refined + '</div><nav class="facet-category" aria-label="Categorie">' + catLinks +
+    '</nav><form id="catalog-filters">' + checkbox + priceFields + groups + '</form><button type="button" class="btn" id="show-filter-results">Mostra ' +
+    results.length + (results.length === 1 ? ' prodotto' : ' prodotti') + '</button></div></aside><section id="catalog-results" aria-label="Risultati" tabindex="-1"><div class="toolbar">' +
+    '<span>' + results.length + (results.length === 1 ? ' prodotto' : ' prodotti') + '</span><label>Ordina <select id="sort">' +
     [["new", "Novità"], ["asc", "Prezzo crescente"], ["desc", "Prezzo decrescente"]].map(([value, name]) =>
       '<option value="' + value + '" ' + (sort === value ? 'selected' : '') + '>' + name + '</option>').join("") +
-    '</select></label></div>' + (products.length ? grid(products) : '<div class="empty"><h2>Nessun prodotto trovato</h2>' +
+    '</select></label></div>' + activeFacets(params, view) + (results.length ? grid(results) : '<div class="empty"><h2>Nessun prodotto trovato</h2>' +
     '<a class="btn outline" href="#/shop">Mostra tutto</a></div>') + '</section></div>';
 }
 
-function detail(product) {
-  return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="#/shop?category=' +
-    encodeURIComponent(product.category) + '">← ' + esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' +
-    esc(product.description) + '</p><p class="muted">' + (product.stock ? 'Disponibile' : 'Esaurito') +
-    '</p><strong class="price-lg">' + cash(product.price) + '</strong><div class="product-actions"><button class="btn" data-add="' +
-    product.id + '" ' + (product.stock ? '' : 'disabled') + '>Aggiungi al carrello</button><button class="btn outline" data-favorite="' +
-    product.id + '" aria-pressed="' + favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
+function bindFilters(params) {
+  const form = $("#catalog-filters");
+  if (!form) return;
+  const toggle = $("#facet-toggle");
+  function showFilters(open) {
+    filtersOpen = open;
+    toggle.setAttribute("aria-expanded", String(open));
+    $("#facet-body").dataset.open = String(open);
+  }
+  toggle.addEventListener("click", () => showFilters(!filtersOpen));
+  $("#show-filter-results").addEventListener("click", () => {
+    showFilters(false);
+    $("#catalog-results").focus({ preventScroll: true });
+    $("#catalog-results").scrollIntoView({ block: "start" });
+  });
+
+  function applyFilters(control) {
+    const { min, max } = form.elements;
+    if (min.value && max.value && min.valueAsNumber > max.valueAsNumber) {
+      $("#facet-price-error").textContent = "Il prezzo minimo deve essere inferiore al massimo.";
+      max.focus();
+      return;
+    }
+    const next = new URLSearchParams(params);
+    for (const key of [...next.keys()]) if (key.startsWith("f:") || ["stock", "min", "max"].includes(key)) next.delete(key);
+    for (const [name, value] of new FormData(form)) if (value) next.append(name, value);
+    history.pushState(null, "", catalogUrl(next));
+    render();
+    if (control?.type === "checkbox") {
+      const checkboxes = $("#catalog-filters")?.querySelectorAll('input[type="checkbox"]') ?? [];
+      [...checkboxes].find(input => input.name === control.name && input.value === control.value)?.focus();
+    }
+  }
+
+  form.addEventListener("change", event => { if (event.target.type === "checkbox") applyFilters(event.target); });
+  form.addEventListener("submit", event => { event.preventDefault(); applyFilters(); });
+}
+
+function detail(product, params) {
+  const variants = offers(product);
+  const requested = Number(params.get("variant"));
+  const chosen = product.usesVariants ? variants.find(variant => variant.id === requested) :
+    variants[0];
+  const automatic = product.usesVariants && !requested && variants.length === 1 ? variants[0] : null;
+  const selection = chosen ?? automatic;
+  const basePrice = shownPrice(product);
+  const displayed = selection ? cash(selection.price) : (basePrice.range ? 'Da ' : '') + cash(basePrice.value);
+  const inStock = selection ? selection.stock > 0 : variants.some(variant => variant.stock > 0);
+  const options = product.usesVariants ? '<label class="variant-choice">Variante<select id="choose-variant" aria-label="Variante">' +
+    '<option value="">Seleziona un’opzione</option>' + variants.map(variant =>
+      '<option value="' + variant.id + '"' + (selection?.id === variant.id ? ' selected' : '') + '>' +
+      esc(variantLabel(variant)) + (variant.stock ? ' · ' + cash(variant.price) : ' · Esaurita') + '</option>').join("") + '</select></label>' : '';
+  const category = product.categoryId ? '#/shop?cat=' + product.categoryId : '#/shop?category=' + encodeURIComponent(product.category);
+  const details = [
+    product.brand && ['Marchio', product.brand],
+    product.audiences?.length && ['Pubblico', product.audiences.join(', ')],
+    ...(product.attributes ?? []).map(item => [item.label, item.values.join(', ')]),
+  ].filter(Boolean);
+  const features = details.length ? '<dl class="product-specifications">' + details.map(([name, value]) =>
+    '<div><dt>' + esc(name) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '';
+  return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="' + esc(category) + '">← ' +
+    esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' + esc(product.description) + '</p>' + features +
+    '<strong class="price-lg">' + displayed + '</strong>' + options + '<p class="muted">' +
+    (inStock ? 'Disponibile' : 'Esaurito') + '</p><div class="product-actions"><button class="btn" data-add="' +
+    lineKey(product.id, selection?.id) + '" ' + (inStock && selection ? '' : 'disabled') +
+    '>Aggiungi al carrello</button><button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
+    favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
       'Salva nei preferiti') + '</button></div></div></div>';
 }
 
+function lineKey(id, variantId) {
+  return variantId ? id + ':' + variantId : String(id);
+}
+
+function cartProduct(key) {
+  const [id, variantId] = key.split(':').map(Number);
+  const product = store.byId.get(id);
+  if (!product) return null;
+  if (!product.usesVariants) return variantId ? null : product;
+  const variant = offers(product).find(item => item.id === variantId);
+  return variant ? { ...product, price: variant.price, stock: variant.stock, optionTitle: variantLabel(variant), variantId } : null;
+}
+
 function cartLines() {
-  return [...cart].filter(([id]) => store.byId.has(id)).map(([id, quantity]) => ({ product: store.byId.get(id), quantity }));
+  const lines = [];
+  for (const [key, quantity] of cart) {
+    const product = cartProduct(key);
+    if (product) lines.push({ key, product, quantity });
+  }
+  return lines;
 }
 
 function updateCart() {
@@ -150,10 +301,10 @@ function updateCart() {
   $("#cart-count").textContent = count;
   $("#open-cart").setAttribute("aria-label", "Apri carrello, " + count + " articoli");
   $("#cart-content").innerHTML = lines.length ?
-    '<div class="cart-list">' + lines.map(({ product, quantity }) => '<div class="cart-line">' + tile(product) +
-      '<div><a href="#/product/' + product.id + '" data-dismiss>' + esc(product.name) + '</a><div class="quantity">' +
-      '<button data-quantity="-1" data-id="' + product.id + '" aria-label="Diminuisci quantità">−</button><span>' + quantity +
-      '</span><button data-quantity="1" data-id="' + product.id + '" aria-label="Aumenta quantità" ' +
+    '<div class="cart-list">' + lines.map(({ key, product, quantity }) => '<div class="cart-line">' + tile(product) +
+      '<div><a href="#/product/' + product.id + '" data-dismiss>' + esc(product.name) + '</a>' + (product.optionTitle ? '<small class="cart-option">' + esc(product.optionTitle) + '</small>' : '') + '<div class="quantity">' +
+      '<button data-quantity="-1" data-id="' + key + '" aria-label="Diminuisci quantità">−</button><span>' + quantity +
+      '</span><button data-quantity="1" data-id="' + key + '" aria-label="Aumenta quantità" ' +
       (quantity >= Math.min(product.stock, 20) ? 'disabled' : '') + '>+</button></div></div><b>' +
       cash(product.price * quantity) + '</b></div>').join("") + '</div><div class="cart-foot"><div><strong>Subtotale</strong><strong>' +
     cash(subtotal(lines)) + '</strong></div><a href="#/checkout" data-dismiss class="btn">Vai al riepilogo</a></div>' :
@@ -169,17 +320,17 @@ function currentRoute() {
   return { path, params: new URLSearchParams(query) };
 }
 
-function changeCart(id, delta) {
-  const product = store.byId.get(id);
+function changeCart(key, delta) {
+  const product = cartProduct(key);
   if (!product || checkoutBusy) return false;
-  const before = cart.get(id) || 0;
+  const before = cart.get(key) || 0;
   if (!before && delta > 0 && cart.size >= 30) return false;
   const after = delta < 0
     ? Math.max(0, before + delta)
     : Math.max(before, Math.min(20, product.stock, before + delta));
   if (before === after) return false;
-  if (after) cart.set(id, after);
-  else cart.delete(id);
+  if (after) cart.set(key, after);
+  else cart.delete(key);
   persist(cartKey, Object.fromEntries(cart));
   updateCart();
   if (currentRoute().path === "/checkout") render();
@@ -201,17 +352,17 @@ function orderAmounts(products, shipping, total, totalLabel) {
     cash(total) + '</dd></div></dl>';
 }
 
-function checkoutItem({ product, quantity }) {
+function checkoutItem({ key, product, quantity }) {
   const { id, name, category, price, stock } = product;
   const label = esc(name);
   return '<li class="order-item"><a class="order-thumbnail" href="#/product/' + id + '" aria-label="Scheda di ' + label + '">' +
     tile(product) + '</a><div class="order-item-info"><p>' + esc(category) + '</p><a href="#/product/' + id + '">' +
-    label + '</a><span>' + cash(price) + ' / unità</span></div><div class="order-item-actions">' +
-    '<div class="order-stepper" role="group" aria-label="Quantità di ' + label + '"><button type="button" data-id="' + id +
+    label + "</a>" + (product.optionTitle ? '<span>' + esc(product.optionTitle) + '</span>' : '') + '<span>' + cash(price) + ' / unità</span></div><div class="order-item-actions">' +
+    '<div class="order-stepper" role="group" aria-label="Quantità di ' + label + '"><button type="button" data-id="' + key +
     '" data-quantity="-1" aria-label="Diminuisci quantità di ' + label + '" ' + (quantity <= 1 || checkoutBusy ? 'disabled' : '') +
-    '>−</button><span aria-live="polite">' + quantity + '</span><button type="button" data-id="' + id +
+    '>−</button><span aria-live="polite">' + quantity + '</span><button type="button" data-id="' + key +
     '" data-quantity="1" aria-label="Aumenta quantità di ' + label + '" ' + (quantity >= Math.min(stock, 20) || checkoutBusy ? 'disabled' : '') +
-    '>+</button></div><button class="order-remove" type="button" data-remove="' + id + '" aria-label="Rimuovi ' + label + '" ' +
+    '>+</button></div><button class="order-remove" type="button" data-remove="' + key + '" aria-label="Rimuovi ' + label + '" ' +
     (checkoutBusy ? 'disabled' : '') + '>' + icon("trash") + '<span>Rimuovi</span></button></div><strong class="order-line-total">' +
     cash(price * quantity) + '</strong></li>';
 }
@@ -260,7 +411,7 @@ async function startCheckout() {
   render();
   try {
     const lines = cartLines();
-    const items = lines.map(({ product, quantity }) => ({ id: product.id, quantity }));
+    const items = lines.map(({ product, quantity }) => ({ id: product.id, variantId: product.variantId, quantity }));
     const quote = { shippingPrice: store.shippingPrice, prices: lines.map(({ product }) => product.price) };
     const signature = JSON.stringify({ items, quote });
     if (!attempt || attempt.signature !== signature) {
@@ -292,10 +443,11 @@ async function startCheckout() {
 
 function clearPurchasedItems(reference) {
   if (!reference || attempt?.id !== reference) return;
-  for (const { id, quantity } of attempt.items) {
-    const remaining = (cart.get(id) || 0) - quantity;
-    if (remaining > 0) cart.set(id, remaining);
-    else cart.delete(id);
+  for (const { id, variantId, quantity } of attempt.items) {
+    const key = lineKey(id, variantId);
+    const remaining = (cart.get(key) || 0) - quantity;
+    if (remaining > 0) cart.set(key, remaining);
+    else cart.delete(key);
   }
   attempt = null;
   persist("davveroo-store-checkout", null);
@@ -413,11 +565,19 @@ function render() {
       (products.length ? grid(products) : '<p>Nessun preferito. <a href="#/shop">Sfoglia il catalogo</a></p>') + '</div>';
   } else {
     const product = path.startsWith("/product/") && store.byId.get(Number(path.slice(9)));
-    main.innerHTML = product ? detail(product) : pageHead("Pagina non trovata");
+    main.innerHTML = product ? detail(product, params) : pageHead("Pagina non trovata");
   }
   $("#sort")?.addEventListener("change", event => {
     params.set("sort", event.target.value);
     location.hash = "/shop?" + params;
+  });
+  bindFilters(params);
+  $("#choose-variant")?.addEventListener("change", event => {
+    if (event.target.value) params.set("variant", event.target.value);
+    else params.delete("variant");
+    history.replaceState(null, "", "#" + path + (params.size ? "?" + params : ""));
+    render();
+    $("#choose-variant").focus();
   });
   $("#pay")?.addEventListener("click", startCheckout);
 }
@@ -430,12 +590,13 @@ async function loadCatalog() {
     const data = await api();
     Object.assign(store, data, { byId: new Map(data.products.map(product => [product.id, product])) });
     let revised = false;
-    for (const [id, quantity] of cart) {
-      const available = store.byId.get(id)?.stock || 0;
-      const held = attempt?.items?.some(item => item.id === id && item.quantity === quantity);
+    for (const [key, quantity] of cart) {
+      const offer = cartProduct(key);
+      const available = offer?.stock || 0;
+      const held = offer && attempt?.items?.some(item => lineKey(item.id, item.variantId) === key && item.quantity === quantity);
       if (available >= quantity || held) continue;
-      if (available) cart.set(id, available);
-      else cart.delete(id);
+      if (available) cart.set(key, available);
+      else cart.delete(key);
       revised = true;
     }
     if (revised) {
@@ -455,18 +616,18 @@ document.addEventListener("click", event => {
   if (!control) return;
   const { add, quantity, id, remove, favorite } = control.dataset;
   if (add) {
-    const added = changeCart(Number(add), 1);
+    const added = changeCart(add, 1);
     toast(added ? "Prodotto aggiunto al carrello" : "Il carrello ha raggiunto il limite per questo acquisto");
     if (!dialog.open) dialog.showModal();
   }
   if (quantity) {
     const scope = dialog.contains(control) ? dialog : main;
-    changeCart(Number(id), Number(quantity));
+    changeCart(id, Number(quantity));
     const controls = [...scope.querySelectorAll('[data-id="' + id + '"][data-quantity]:not(:disabled)')];
     (controls.find(item => item.dataset.quantity === quantity) ?? controls[0] ?? scope.querySelector("a"))?.focus();
   }
   if (remove) {
-    changeCart(Number(remove), -(cart.get(Number(remove)) || 0));
+    changeCart(remove, -(cart.get(remove) || 0));
     (main.querySelector(".order-remove") ?? main.querySelector(".order-back"))?.focus();
     toast("Prodotto rimosso dal carrello");
   }

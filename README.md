@@ -25,6 +25,20 @@ esadecimali) e `DAVVEROO_SHOP_SERVICE_TOKEN` (lo stesso segreto del backend
 La sessione amministratore scade dopo quattro ore. Il cambio password invalida
 le sessioni esistenti.
 
+## Catalogo e filtri
+
+- Da **Categorie**, crea reparti e sottocategorie. I prodotti già presenti
+  conservano la categoria precedente finché non ne assegni una nuova.
+- Nel prodotto puoi aggiungere marchio, destinatari e caratteristiche filtrabili
+  come materiale, memoria e compatibilità. Aggiungi più valori quando servono.
+- Attiva la gestione per varianti per vendere combinazioni come **Taglia M ·
+  Colore Blu**. Dai a ogni variante uno SKU distinto e una quantità. Il prezzo
+  della variante può ereditare quello del prodotto. Le varianti si possono
+  disattivare singolarmente. Le scorte si modificano in **Magazzino**.
+- Il catalogo pubblico mostra le categorie usate e combina i filtri di categoria,
+  marchio, destinatari, caratteristiche, prezzo e disponibilità. I filtri sulle
+  opzioni devono corrispondere alla stessa variante.
+
 ## Area clienti
 
 Da **Area clienti** il cliente può attivare il proprio account tramite email,

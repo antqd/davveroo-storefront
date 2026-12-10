@@ -1,4 +1,5 @@
-'use strict';
+import { fillCategories, productEditor } from './catalog-admin.js';
+import { catalogSearchKey, categoryTree } from './catalog-tree.js';
 
 const view = document.querySelector('[data-section]');
 const section = view.dataset.section;
@@ -6,6 +7,14 @@ const records = document.querySelector('#records');
 const feedback = document.querySelector('#feedback');
 const productForm = document.querySelector('#product-form');
 const settingsForm = document.querySelector('#settings-form');
+const categoryForm = document.querySelector('#category-form');
+const detailsEditor = productForm ? productEditor(productForm) : null;
+const filterSearch = document.querySelector('#filter-products');
+const filterCategory = document.querySelector('#filter-category');
+const filterVisibility = document.querySelector('#filter-visibility');
+let categories = [];
+let products = [];
+let categoryEditing = null;
 const formatPrice = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const statusLabels = {
   pending: 'In attesa di pagamento', paid: 'Pagato', preparing: 'In preparazione',
@@ -17,8 +26,8 @@ let previewUrl = '';
 const imageFileTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const uploadedPrefix = '/api/storefront/images/';
 
-async function request(body) {
-  const response = await fetch('/admin?dati=' + section, body === undefined ? {} : {
+async function request(body, resource = section) {
+  const response = await fetch('/admin?dati=' + resource, body === undefined ? {} : {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -64,12 +73,13 @@ function storedPreview(product) {
 function edit(product = null) {
   editing = product;
   productForm.reset();
-  for (const name of ['sku', 'name', 'description', 'category', 'stock']) {
+  for (const name of ['sku', 'name', 'description', 'stock']) {
     productForm.elements[name].value = product?.[name] ?? '';
   }
   productForm.elements.imageUrl.value = product?.imageUrl?.startsWith('https://') ? product.imageUrl : '';
   productForm.elements.price.value = product ? (product.price / 100).toFixed(2) : '';
   productForm.elements.active.checked = product?.active ?? false;
+  detailsEditor.load(product, categories);
   document.querySelector('#remove-image-control').hidden = !product?.imageUrl;
   setPreview(storedPreview(product));
   productForm.hidden = false;
@@ -108,26 +118,95 @@ async function prepareImage(file) {
   throw new Error('Impossibile ridimensionare l’immagine. Scegli un file più piccolo.');
 }
 
-function showProduct(product) {
+function productLabel(product) {
+  const label = document.createElement('div');
+  const name = document.createElement('strong');
+  name.textContent = product.name;
+  const meta = document.createElement('small');
+  meta.className = 'product-table-meta';
+  meta.textContent = [product.brand, categoryTree(categories).label(product.categoryId) || product.category].filter(Boolean).join(' · ');
+  label.append(name, meta);
+  return label;
+}
+
+function showStock(product, variant) {
   const row = records.insertRow();
-  cell(row, product.sku);
-  cell(row, product.name);
-  if (section === 'catalogo') {
-    cell(row, price(product.price));
-    cell(row, product.stock);
-    cell(row, product.active ? 'Pubblicato' : 'Bozza');
-    cell(row, button('Modifica', () => edit(product)));
-    return;
+  cell(row, variant?.sku ?? product.sku);
+  const title = productLabel(product);
+  if (variant) {
+    const choices = document.createElement('small');
+    choices.className = 'product-table-meta';
+    choices.textContent = variant.options.map(({ label, value }) => label + ': ' + value).join(' · ');
+    title.append(choices);
   }
+  cell(row, title);
   const input = document.createElement('input');
-  Object.assign(input, { type: 'number', min: 0, max: 999999, step: 1, required: true, value: product.stock });
-  input.setAttribute('aria-label', 'Disponibilità ' + product.sku);
+  Object.assign(input, { type: 'number', min: 0, max: 999999, step: 1, required: true, value: variant?.stock ?? product.stock });
+  input.setAttribute('aria-label', 'Disponibilità ' + (variant?.sku ?? product.sku));
   const container = document.createElement('div');
   container.className = 'stock';
   container.append(input, button('Salva', control => {
-    if (input.reportValidity()) save(control, { id: product.id, version: product.version, stock: input.valueAsNumber });
+    if (input.reportValidity()) save(control, { id: product.id, variantId: variant?.id, version: product.version, stock: input.valueAsNumber });
   }));
   cell(row, container);
+}
+
+function showProduct(product) {
+  const variants = product.usesVariants ? product.variants.filter(variant => variant.active) : [];
+  if (section === 'magazzino') {
+    if (product.usesVariants) variants.forEach(variant => showStock(product, variant));
+    else showStock(product);
+    return;
+  }
+  const row = records.insertRow();
+  cell(row, product.sku);
+  cell(row, productLabel(product));
+  const prices = variants.map(variant => variant.price ?? product.price);
+  const minimum = prices.length ? Math.min(...prices) : product.price;
+  cell(row, prices.some(value => value !== minimum) ? 'Da ' + price(minimum) : price(minimum));
+  cell(row, product.usesVariants ? variants.reduce((sum, variant) => sum + variant.stock, 0) : product.stock);
+  cell(row, product.active ? 'Pubblicato' : 'Bozza');
+  cell(row, button('Modifica', () => edit(product)));
+}
+
+function renderProducts() {
+  records.replaceChildren();
+  const search = catalogSearchKey(filterSearch.value.trim());
+  const category = Number(filterCategory.value);
+  const visibility = filterVisibility.value;
+  const tree = categoryTree(categories);
+  const filtered = products.filter(product => {
+    if (category) {
+      const legacy = !product.categoryId && categories.filter(item => catalogSearchKey(item.name) === catalogSearchKey(product.category));
+      const id = product.categoryId || (legacy?.length === 1 ? legacy[0].id : null);
+      if (!tree.contains(id, category)) return false;
+    }
+    if (visibility && product.active !== (visibility === 'live')) return false;
+    const text = [product.sku, product.name, product.brand, product.category, ...product.variants.map(item => item.sku)].join(' ');
+    return !search || catalogSearchKey(text).includes(search);
+  });
+  for (const product of filtered) showProduct(product);
+  return records.rows.length ? '' : products.length ? 'Nessun prodotto corrisponde ai filtri.' : 'Nessun prodotto inserito.';
+}
+
+function editCategory(category = null) {
+  categoryEditing = category;
+  categoryForm.reset();
+  categoryForm.elements.name.value = category?.name ?? '';
+  fillCategories(categoryForm.elements.parentId, categories, category?.parentId, 'Reparto principale', category?.id);
+  categoryForm.hidden = false;
+  categoryForm.elements.name.focus();
+}
+
+function showCategories() {
+  const tree = categoryTree(categories);
+  records.replaceChildren();
+  for (const category of tree.ordered) {
+    const row = records.insertRow();
+    cell(row, tree.label(category.id));
+    cell(row, button('Modifica', () => editCategory(category)));
+  }
+  return categories.length ? '' : 'Nessuna categoria inserita.';
 }
 
 function showOrder(order) {
@@ -161,7 +240,19 @@ function showOrder(order) {
 }
 
 async function load() {
+  if (filterSearch) {
+    [products, categories] = await Promise.all([request(), request(undefined, 'categorie')]);
+    fillCategories(filterCategory, categories, filterCategory.value, 'Tutte le categorie');
+    const add = document.querySelector('#add');
+    if (add) add.disabled = false;
+    return renderProducts();
+  }
   const data = await request();
+  if (categoryForm) {
+    categories = data;
+    document.querySelector('#add-category').disabled = false;
+    return showCategories();
+  }
   if (settingsForm) {
     const fields = settingsForm.elements;
     fields.countries.value = data.countries.join(', ');
@@ -172,7 +263,7 @@ async function load() {
     return data.paymentsConfigured ? '' : 'Pagamenti Stripe in attesa di configurazione.';
   }
   records.replaceChildren();
-  for (const record of data) (section === 'ordini' ? showOrder : showProduct)(record);
+  for (const record of data) showOrder(record);
   return data.length ? '' : section === 'ordini' ? 'Nessun ordine ricevuto.' : 'Nessun prodotto inserito.';
 }
 
@@ -253,10 +344,11 @@ if (productForm) {
       const imageData = photoSelected ? await prepareImage(file) : undefined;
       await save(control, {
         ...data,
+        ...detailsEditor.values(),
         id: product?.id,
         version: product?.version,
         price: Math.round(Number(data.price) * 100),
-        stock: Number(data.stock),
+        stock: Number(data.stock ?? product?.stock ?? 0),
         active: productForm.elements.active.checked,
         keepImage: !remove && !data.imageUrl && !imageData && product?.imageUrl?.startsWith(uploadedPrefix),
         imageData,
@@ -268,6 +360,27 @@ if (productForm) {
       add.disabled = false;
       cancel.disabled = false;
     }
+  });
+}
+
+if (filterSearch) {
+  for (const filter of [filterSearch, filterCategory, filterVisibility]) {
+    filter.addEventListener('input', () => { feedback.textContent = renderProducts(); });
+  }
+}
+
+if (categoryForm) {
+  const add = document.querySelector('#add-category');
+  const close = () => { categoryForm.hidden = true; categoryEditing = null; add.focus(); };
+  add.onclick = () => editCategory();
+  document.querySelector('#cancel-category').onclick = close;
+  categoryForm.addEventListener('submit', event => {
+    event.preventDefault();
+    save(event.submitter, {
+      id: categoryEditing?.id,
+      name: categoryForm.elements.name.value,
+      parentId: Number(categoryForm.elements.parentId.value) || null,
+    }, close);
   });
 }
 

@@ -13,12 +13,12 @@ const equal = (a,b) => timingSafeEqual(digest(a),digest(b));
 const sign = (key, host, value) => createHmac('sha256',key).update('davveroo-admin:v2:' + host + ':' + value).digest('hex');
 const cookie = (value,age) => COOKIE + '=' + value + '; Path=/; Max-Age=' + age + '; Secure; HttpOnly; SameSite=Strict';
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const nav = [['catalogo','Catalogo'],['magazzino','Magazzino'],['ordini','Ordini'],['impostazioni','Spedizioni e pagamenti']];
+const nav = [['catalogo','Catalogo'],['categorie','Categorie'],['magazzino','Magazzino'],['ordini','Ordini'],['impostazioni','Spedizioni e pagamenti']];
 
 function render(title, content, script = false) {
   return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     esc(title) + ' • Davveroo</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/gestione.css">' +
-    (script ? '<script src="/gestione.js" defer></script>' : '') + '</head><body>' + content + '</body></html>';
+    (script ? '<script type="module" src="/gestione.js"></script>' : '') + '</head><body>' + content + '</body></html>';
 }
 function page(status,title,content,options={}) {
   return new Response(render(title,content,options.script),{status,headers:{
@@ -48,7 +48,25 @@ const productForm = `<form id="product-form" hidden>
   <label>Nome<input name="name" maxlength="160" required></label>
   <label>Prezzo IVA inclusa (€)<input name="price" type="number" step="0.01" min="0.50" max="99999.99" required></label>
   <label>Quantità disponibile<input name="stock" type="number" step="1" min="0" max="999999" required></label>
-  <label>Categoria<input name="category" maxlength="100" required></label>
+  <label>Categoria<select name="categoryId" aria-label="Categoria"></select></label>
+  <label id="legacy-category" hidden>Categoria esistente<input name="category" maxlength="100"></label>
+  <label>Marchio<input name="brand" maxlength="120"></label>
+  <label>Pubblico o destinazione d’uso<input name="audiences" placeholder="Uomo, Donna, Unisex…" maxlength="800"></label>
+  <div class="wide product-editor-group">
+    <h2>Caratteristiche filtrabili</h2>
+    <p>Ad esempio materiale, compatibilità, memoria o formato. Separa i valori con una virgola.</p>
+    <div id="attribute-rows"></div>
+    <button class="secondary" type="button" id="add-attribute">Aggiungi caratteristica</button>
+  </div>
+  <div class="wide product-editor-group">
+    <label class="check"><input name="usesVariants" type="checkbox"> Gestisci taglie, colori o altre varianti</label>
+    <fieldset id="variant-fields" hidden disabled>
+      <legend>Varianti acquistabili</legend>
+      <p>Ogni variante ha SKU e scorta propri. Lascia il prezzo vuoto per usare quello del prodotto.</p>
+      <div id="variant-rows"></div>
+      <button class="secondary" type="button" id="add-variant">Aggiungi variante</button>
+    </fieldset>
+  </div>
   <div class="wide product-photo">
     <label>Carica un’immagine<input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" aria-describedby="image-hint"></label>
     <small id="image-hint">JPEG, PNG o WebP fino a 20 MB. L’immagine viene ridimensionata al salvataggio.</small>
@@ -60,6 +78,18 @@ const productForm = `<form id="product-form" hidden>
   <label class="check"><input name="active" type="checkbox"> Visibile nel negozio</label>
   <div class="actions"><button type="submit">Salva prodotto</button><button type="button" class="secondary" id="cancel-edit">Annulla</button></div>
 </form>`;
+const categoryForm = `<form id="category-form" hidden>
+  <label>Nome categoria<input name="name" maxlength="100" required></label>
+  <label>Categoria superiore<select name="parentId"></select></label>
+  <div class="actions"><button type="submit">Salva categoria</button><button type="button" class="secondary" id="cancel-category">Annulla</button></div>
+</form>`;
+
+const productFilters = `<div class="admin-filters">
+  <label>Cerca prodotto<input type="search" id="filter-products" placeholder="Nome, SKU o marchio"></label>
+  <label>Categoria<select id="filter-category"><option value="">Tutte le categorie</option></select></label>
+  <label>Visibilità<select id="filter-visibility"><option value="">Tutti</option><option value="live">Pubblicati</option><option value="draft">Bozze</option></select></label>
+</div>`;
+
 const settingsForm = `<form id="settings-form" hidden>
   <label>Paesi di spedizione (codici UE separati da virgola)<input name="countries" placeholder="IT" required></label>
   <label>Tariffa di spedizione per ordine (€)<input name="shippingPrice" type="number" step="0.01" min="0" max="1000" required></label>
@@ -70,15 +100,20 @@ const settingsForm = `<form id="settings-form" hidden>
 function dashboard(section) {
   const tabs=nav.map(([id,label])=>'<a href="/admin?sezione='+id+'"'+(id===section?' aria-current="page"':'')+'>'+label+'</a>').join('');
   const head='<header class="top">'+brand()+'<form method="post" action="/admin"><input type="hidden" name="action" value="logout"><button type="submit" class="secondary">Esci</button></form></header>';
-  const labels={catalogo:'Catalogo prodotti',magazzino:'Magazzino',ordini:'Ordini',impostazioni:'Spedizioni e pagamenti'};
-  const headers={catalogo:['SKU','Prodotto','Prezzo','Disponibili','Visibilità','Azioni'],magazzino:['SKU','Prodotto','Disponibilità'],ordini:['Ordine','Articoli e spedizione','Totale','Stato']};
+  const labels={catalogo:'Catalogo prodotti',categorie:'Categorie e reparti',magazzino:'Magazzino',ordini:'Ordini',impostazioni:'Spedizioni e pagamenti'};
+  const headers={catalogo:['SKU','Prodotto','Prezzo','Disponibili','Visibilità','Azioni'],categorie:['Categoria','Azioni'],magazzino:['SKU','Prodotto','Disponibilità'],ordini:['Ordine','Articoli e spedizione','Totale','Stato']};
   const table = headers[section] ? '<div class="table-wrap"><table aria-label="'+labels[section]+'"><thead><tr>'+headers[section].map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr></thead><tbody id="records"></tbody></table></div>' : '';
-  const form = section === 'catalogo' ? '<button type="button" id="add">Aggiungi prodotto</button>'+productForm : section === 'impostazioni' ? settingsForm : '';
+  const form = {
+    catalogo: '<button type="button" id="add" disabled>Aggiungi prodotto</button>' + productForm + productFilters,
+    categorie: '<button type="button" id="add-category" disabled>Aggiungi categoria</button>' + categoryForm,
+    magazzino: productFilters,
+    impostazioni: settingsForm,
+  }[section] || '';
   return page(200,labels[section],head+'<main class="layout"><nav aria-label="Sezioni gestione">'+tabs+'</nav><div class="content" data-section="'+section+'"><h1>'+labels[section]+'</h1><section class="card">'+form+'<p id="feedback" role="status">Caricamento…</p>'+table+'</section></div></main>',{script:true});
 }
 
 const resources = {
-  catalogo: '/products', magazzino: '/products', ordini: '/orders', impostazioni: '/settings',
+  catalogo: '/products', categorie: '/categories', magazzino: '/products', ordini: '/orders', impostazioni: '/settings',
 };
 
 async function adminData(request, url, authenticated) {
@@ -90,7 +125,7 @@ async function adminData(request, url, authenticated) {
   if (request.headers.get('origin') !== url.origin) return reply({ error: 'Richiesta non consentita.' }, 403);
   if (!request.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Formato non valido.' }, 415);
   let input;
-  try { input = JSON.parse(await readBody(request, section === 'catalogo' ? 940000 : 18000)); }
+  try { input = JSON.parse(await readBody(request, section === 'catalogo' ? 1000000 : 18000)); }
   catch (error) { return reply({ error: 'Dati non validi.' }, error instanceof RangeError ? 413 : 400); }
   if (!input || typeof input !== 'object' || Array.isArray(input)) return reply({ error: 'Dati non validi.' }, 400);
   let path = resources[section];
