@@ -1,72 +1,350 @@
 "use strict";
-const $=s=>document.querySelector(s);
-const cash=c=>new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR"}).format(c/100);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const $ = selector => document.querySelector(selector);
+const currency = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
+const cash = cents => currency.format(cents / 100);
+const esc = value => String(value).replace(/[&<>"']/g, character => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+})[character]);
+
 const glyphs={search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',bag:'<path d="M5 8h14l2 13H3zM9 10V6a3 3 0 0 1 6 0v4"/>',heart:'<path d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',box:'<path d="m12 3 8 4v10l-8 4-8-4V7zM4 7l8 5 8-5M12 12v9"/>',head:'<path d="M4 15v-3a8 8 0 1 1 16 0v3M4 13h3v6H4zM17 13h3v6h-3z"/>',bolt:'<path d="m13 2-9 12h7l-1 8 10-12h-7z"/>',shield:'<path d="M12 2 4 6v6c0 5 8 10 8 10s8-5 8-10V6zM8 12l3 3 5-6"/>'};
 function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(glyphs[k]||"")+'</svg>'}
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
-const categories=[{id:"audio",name:"Audio e TV",note:"Ascolta e guarda meglio.",art:"headphones"},{id:"informatica",name:"Informatica",note:"Per il lavoro, lo studio e il gaming.",art:"monitor"},{id:"casa",name:"Casa e cucina",note:"Piccole idee per ogni giorno.",art:"coffee"}];
-const products=[
-["cuffie-wireless","Cuffie wireless","audio",7990,"headphones","#dce8ff","Audio senza cavi, con archetto imbottito e controlli sulle cuffie."],
-["monitor-qhd","Monitor QHD 27″","informatica",18990,"monitor","#e0e5ff","Uno schermo da 27 pollici per produttività e intrattenimento."],
-["macchina-caffe","Macchina per caffè espresso","casa",11990,"coffee","#edddff","Una macchina compatta per preparare l’espresso a casa."],
-["speaker-bluetooth","Speaker Bluetooth","audio",4490,"speaker","#d8eaff","Speaker portatile per ascoltare la musica anche lontano dalla scrivania."],
-["tastiera-meccanica","Tastiera meccanica","informatica",6990,"keys","#eee1ff","Tastiera compatta per chi preferisce un tocco meccanico."],
-["friggitrice-ad-aria","Friggitrice ad aria","casa",8990,"coffee","#e8e2ff","Un elettrodomestico da banco per la cucina di tutti i giorni."],
-["tv-smart","Smart TV 43″","audio",24990,"monitor","#daeaff","Schermo da 43 pollici per guardare le tue piattaforme preferite."],
-["mouse-wireless","Mouse wireless","informatica",2990,"mouse","#e2eaff","Un mouse compatto da abbinare alla postazione di lavoro."]
-].map(([slug,name,cat,price,art,tone,desc])=>({slug,name,cat,price,art,tone,desc}));
-const bySlug=new Map(products.map(p=>[p.slug,p]));
-const category=id=>categories.find(c=>c.id===id);
-const art={
-headphones:'<path d="M102 164v-55a58 58 0 0 1 116 0v55" fill="none" stroke="#181f57" stroke-width="21" stroke-linecap="round"/><path d="M103 146v-39a57 57 0 0 1 114 0v39" fill="none" stroke="#7186f3" stroke-width="10" stroke-linecap="round"/><rect x="83" y="126" width="49" height="76" rx="19" fill="#171c4d"/><rect x="92" y="128" width="24" height="71" rx="12" fill="#8ea8ff"/><rect x="188" y="126" width="49" height="76" rx="19" fill="#171c4d"/><rect x="205" y="128" width="24" height="71" rx="12" fill="#a0b7ff"/>',
-monitor:'<rect x="43" y="44" width="234" height="134" rx="12" fill="#101a47"/><rect x="51" y="52" width="218" height="117" rx="7" fill="#6879ed"/><path d="M51 117q44 32 91-14t56 10q30 32 71-3v53H51z" fill="#b9c9ff"/><path d="M51 133q44 32 91-14t56 10q30 32 71-3" fill="none" stroke="#d9e8ff" stroke-width="4"/><path d="M153 177h15v23h24v7h-64v-7h25z" fill="#313c6f"/>',
-coffee:'<rect x="88" y="47" width="146" height="149" rx="22" fill="#262754"/><rect x="97" y="55" width="128" height="50" rx="14" fill="#7b86d2"/><rect x="108" y="111" width="105" height="67" rx="8" fill="#191a3a"/><circle cx="195" cy="79" r="12" fill="#c6d4ff"/><path d="M136 133h48v19a16 16 0 0 1-16 16h-16a16 16 0 0 1-16-16z" fill="#f3edff"/><path d="M184 138c20-5 20 19 0 16" fill="none" stroke="#e5d9ff" stroke-width="5"/>',
-speaker:'<rect x="99" y="42" width="122" height="159" rx="37" fill="#182853"/><rect x="105" y="50" width="110" height="144" rx="33" fill="#5368ae"/><circle cx="160" cy="125" r="37" fill="#273966"/><circle cx="160" cy="125" r="29" fill="none" stroke="#a9c5ff" stroke-width="4"/><circle cx="160" cy="125" r="9" fill="#7caaff"/><path d="M148 70h24m-12-10v20" stroke="#dce8ff" stroke-width="3"/>',
-keys:'<g transform="rotate(-9 160 125)"><rect x="42" y="88" width="236" height="83" rx="12" fill="#262050"/><path d="M58 105h203M58 118h203M58 131h203" stroke="#b6aafa" stroke-width="8" stroke-dasharray="11 4"/><path d="M58 149h39m11 0h104m10 0h39" stroke="#b6aafa" stroke-width="8" stroke-linecap="round"/></g>',
-mouse:'<path d="M160 45c-32 0-51 26-51 52v50c0 31 16 54 51 54s51-23 51-54V97c0-26-19-52-51-52z" fill="#4a55af"/><path d="M160 50v56m-48 5h96" stroke="#bacbff" stroke-width="4"/><rect x="153" y="74" width="14" height="24" rx="7" fill="#e1eaff"/>'};
-function artSvg(k){return '<svg viewBox="0 0 320 240" aria-hidden="true"><ellipse cx="160" cy="211" rx="104" ry="15" fill="#1e3282" opacity=".14"/><circle cx="157" cy="123" r="88" fill="none" stroke="#839cf4" stroke-width="1" opacity=".45"/><circle cx="157" cy="123" r="104" fill="none" stroke="#839cf4" stroke-width="1" opacity=".26"/>'+art[k]+'</svg>'}
-function tile(p){return '<div class="tile-art" style="--tone:'+p.tone+'">'+artSvg(p.art)+'</div>'}
-function safeRead(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
-function save(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
-const rawCart=safeRead("davveroo-preview-cart",{});const cart=Object.fromEntries(Object.entries(rawCart??{}).filter(([id,qty])=>bySlug.has(id)&&Number.isSafeInteger(qty)&&qty>0&&qty<=20));
-const rawFav=safeRead("davveroo-preview-fav",[]);const fav=new Set(Array.isArray(rawFav)?rawFav.filter(x=>bySlug.has(x)):[]);
-const dialog=$("#cart");let toastTimer;
-function toast(message){const el=$("#toast");el.textContent=message;el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.hidden=true},2100)}
-function totals(){const lines=Object.entries(cart).map(([id,q])=>[bySlug.get(id),q]);return {lines,count:lines.reduce((s,[,q])=>s+q,0),total:lines.reduce((s,[p,q])=>s+p.price*q,0)}}
-function changeCart(id,delta){if(!bySlug.has(id))return;const next=Math.max(0,Math.min(20,(cart[id]||0)+delta));if(next)cart[id]=next;else delete cart[id];save("davveroo-preview-cart",cart);renderCart();if(location.hash==="#/checkout")render()}
-function cartMarkup(){const {lines,total}=totals();return lines.length?'<div class="cart-list">'+lines.map(([p,q])=>'<div class="cart-line">'+tile(p)+'<div><a href="#/product/'+p.slug+'" data-dismiss>'+p.name+'</a><div class="quantity"><button aria-label="Diminuisci quantità: '+p.name+'" data-quantity="-1" data-id="'+p.slug+'">−</button><span>'+q+'</span><button aria-label="Aumenta quantità: '+p.name+'" data-quantity="1" data-id="'+p.slug+'" '+(q===20?"disabled":"")+'>+</button></div></div><b>'+cash(p.price*q)+'</b></div>').join("")+'</div><div class="cart-foot"><div><strong>Subtotale demo</strong><strong>'+cash(total)+'</strong></div><a href="#/checkout" data-dismiss class="btn">Vai al riepilogo</a></div>':'<div class="cart-list"><h3>Il carrello è vuoto</h3><p class="muted">Aggiungi un prodotto dimostrativo dal catalogo.</p></div><div class="cart-foot"><a href="#/shop" data-dismiss class="btn">Esplora il catalogo</a></div>'}
-function renderCart(){const {count}=totals();$("#cart-count").textContent=count;$("#open-cart").setAttribute("aria-label","Apri carrello, "+count+" articoli");$("#cart-content").innerHTML=cartMarkup()}
-function productCard(p){return '<article class="card"><a href="#/product/'+p.slug+'" aria-label="Dettagli: '+p.name+'">'+tile(p)+'</a><button type="button" class="icon favorite" data-favorite="'+p.slug+'" aria-label="Preferiti: '+p.name+'" aria-pressed="'+fav.has(p.slug)+'">'+icon("heart")+'</button><div class="card-body"><div class="eyebrow">'+category(p.cat).name+'</div><a href="#/product/'+p.slug+'">'+p.name+'</a><div class="card-price"><span>'+cash(p.price)+'</span><button class="btn outline" data-add="'+p.slug+'" aria-label="Aggiungi '+p.name+' al carrello">Aggiungi</button></div></div></article>'}
-const grid=ps=>'<div class="grid">'+ps.map(productCard).join("")+'</div>';
-function home(){return '<section class="hero"><div class="wrap"><img src="/hero.svg" width="820" height="570" alt=""><div class="hero-copy"><div class="eyebrow">DAVVEROO / PRODOTTI PER OGNI GIORNO</div><h1>Tutto quello<br>che cerchi.<span>Davveroo.</span></h1><p>Dalla tecnologia per la tua scrivania agli accessori per la casa. Scopri il nuovo negozio.</p><a class="btn light" href="#/shop">Sfoglia il catalogo <span>↗</span></a></div><span class="hero-note">Informatica · Audio · Casa</span></div></section><section class="wrap section"><div class="section-head"><div><div class="eyebrow">01 / SELEZIONE</div><h2>Prodotti in evidenza</h2></div><a href="#/shop?sort=new" class="text-link">Vedi tutto →</a></div>'+grid(products.slice(0,4))+'</section><div class="benefits"><div class="wrap">'+[["box","Prodotti fisici","Non gift card"],["bolt","Tutto in un posto","Tecnologia e casa"],["shield","Anteprima shop","Nessun addebito"],["head","Assistenza","info@davveroo.it"]].map(([i,h,p])=>'<div class="benefit">'+icon(i)+'<div><strong>'+h+'</strong><small>'+p+'</small></div></div>').join("")+'</div></div><section class="wrap section"><div class="section-head"><div><div class="eyebrow">02 / REPARTI</div><h2>Esplora le categorie</h2></div></div><div class="categories">'+categories.map(c=>'<a class="category" href="#/shop?category='+c.id+'">'+artSvg(c.art)+'<div><h3>'+c.name+'</h3><p>'+c.note+' →</p></div></a>').join("")+'</div></section><section class="statement"><div class="wrap"><div class="eyebrow">DAVVEROO / IL TUO E-COMMERCE</div><h2>Di tutto.<br>Con un clic.</h2><a href="#/shop" class="btn light">Scopri i prodotti ↗</a></div></section>'}
-function pageHead(tag,title,d){return '<div class="pagehead"><div class="wrap"><div class="eyebrow">'+tag+'</div><h1>'+title+'</h1><p>'+d+'</p></div></div>'}
-function shop(params){
-const id=params.get("category")||"", cat=category(id), q=(params.get("q")||"").trim().slice(0,80), sort=params.get("sort")||"featured";
-const normalize=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-let ps=products.filter(p=>(!cat||p.cat===id)&&(!q||normalize(p.name+" "+p.desc+" "+category(p.cat).name).includes(normalize(q))));
-if(sort==="asc")ps.sort((a,b)=>a.price-b.price);if(sort==="desc")ps.sort((a,b)=>b.price-a.price);if(sort==="new")ps.reverse();
-const link=c=>{const n=new URLSearchParams(params);if(c)n.set("category",c);else n.delete("category");return "#/shop"+(n.size?"?"+n:"")};
-const empty='<div class="empty"><h2>Nessun prodotto trovato</h2><p class="muted">Prova un’altra ricerca o visualizza tutte le categorie.</p><a class="btn outline" href="#/shop">Azzera filtri</a></div>';
-return pageHead("DAVVEROO / NEGOZIO",q?'Risultati per “'+esc(q)+'”':cat?.name||"Tutti i prodotti","Prezzi, prodotti e disponibilità sono dimostrativi.")+'<div class="wrap catalog"><aside class="filters" aria-label="Filtri"><h2>Categorie</h2>'+[{id:"",name:"Tutte"},...categories].map(c=>'<a href="'+esc(link(c.id))+'" aria-current="'+((cat?.id||"")===c.id)+'">'+c.name+'</a>').join("")+'</aside><section aria-label="Risultati"><div class="toolbar"><span>'+ps.length+' '+(ps.length===1?"prodotto":"prodotti")+'</span><label>Ordina <select id="sort">'+[["featured","In evidenza"],["new","Novità"],["asc","Prezzo crescente"],["desc","Prezzo decrescente"]].map(([k,l])=>'<option value="'+k+'" '+(sort===k?"selected":"")+'>'+l+'</option>').join("")+'</select></label></div>'+(ps.length?grid(ps):empty)+'</section></div>'}
-function detail(p){return '<div class="wrap product-detail">'+tile(p)+'<div><a class="text-link" href="#/shop?category='+p.cat+'">← '+category(p.cat).name+'</a><h1>'+p.name+'</h1><p>'+p.desc+'</p><p class="muted">Scheda dimostrativa, non acquistabile.</p><strong class="price-lg">'+cash(p.price)+'</strong><div class="product-actions"><button class="btn" data-add="'+p.slug+'">Aggiungi al carrello</button><button class="btn outline" data-favorite="'+p.slug+'" aria-pressed="'+fav.has(p.slug)+'">'+(fav.has(p.slug)?"Rimuovi dai preferiti":"Salva nei preferiti")+'</button></div></div></div>'}
-function checkout(){const {lines,total}=totals();return '<div class="wrap checkout"><a class="text-link" href="#/shop">← Torna al catalogo</a><h1>Riepilogo ordine demo</h1><p>Qui verifichi il flusso del carrello: non vengono chiesti dati personali e non è possibile pagare.</p>'+(lines.length?'<div class="summary"><ul>'+lines.map(([p,q])=>'<li>'+q+' × '+p.name+' · '+cash(p.price*q)+'</li>').join("")+'</ul><strong>Subtotale: '+cash(total)+'</strong></div>':'<p class="muted">Non ci sono ancora articoli nel carrello.</p>')+'<button disabled class="btn" type="button">Pagamenti non attivi</button></div>'}
-function render(){const [path,query]=location.hash.slice(1).split("?");const params=new URLSearchParams(query||"");const main=$("#main");if(!path||path==="/")main.innerHTML=home();
-else if(path==="/shop")main.innerHTML=shop(params);
-else if(path==="/favorites"){const ps=products.filter(p=>fav.has(p.slug));main.innerHTML=pageHead("DAVVEROO / SALVATI","Preferiti","Gli articoli salvati su questo dispositivo.")+'<div class="wrap section">'+(ps.length?grid(ps):'<p>Nessun preferito. <a class="text-link" href="#/shop">Vai al catalogo →</a></p>')+'</div>'}
-else if(path.startsWith("/product/")&&bySlug.has(path.slice(9)))main.innerHTML=detail(bySlug.get(path.slice(9)));
-else if(path==="/checkout")main.innerHTML=checkout();
-else main.innerHTML='<div class="wrap empty"><h1>Pagina non trovata</h1><p><a class="text-link" href="#/shop">Vai al catalogo →</a></p></div>';
-$("#sort")?.addEventListener("change",e=>{params.set("sort",e.target.value);location.hash="/shop?"+params});
+const main = $("#main");
+const dialog = $("#cart");
+const store = { products: [], byId: new Map(), checkoutEnabled: false, shippingPrice: 0, loading: true };
+const cartKey = "davveroo-store-cart";
+const favoriteKey = "davveroo-store-favorites";
+
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return fallback; }
 }
-document.addEventListener("click",e=>{const b=e.target.closest("[data-add],[data-quantity],[data-favorite],[data-dismiss]");if(!b)return;
-if(b.dataset.add){changeCart(b.dataset.add,1);toast("Carrello aggiornato");if(!dialog.open)dialog.showModal()}
-if(b.dataset.quantity){changeCart(b.dataset.id,Number(b.dataset.quantity));[...document.querySelectorAll("[data-quantity]")].find(x=>x.dataset.id===b.dataset.id&&x.dataset.quantity===b.dataset.quantity&&!x.disabled)?.focus()}
-if(b.dataset.favorite){const id=b.dataset.favorite;if(fav.has(id))fav.delete(id);else fav.add(id);save("davveroo-preview-fav",[...fav]);b.setAttribute("aria-pressed",fav.has(id));if(b.classList.contains("outline"))b.textContent=fav.has(id)?"Rimuovi dai preferiti":"Salva nei preferiti";if(location.hash==="#/favorites")render();toast(fav.has(id)?"Aggiunto ai preferiti":"Rimosso dai preferiti")}
-if(b.hasAttribute("data-dismiss"))dialog.close();
+
+function persist(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+const savedCart = read(cartKey, {});
+const cart = new Map(Object.entries(savedCart).filter(([id, quantity]) => /^\d+$/.test(id) && Number.isInteger(quantity) && quantity > 0 && quantity <= 20)
+  .map(([id, quantity]) => [Number(id), quantity]));
+const savedFavorites = read(favoriteKey, []);
+const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites.filter(Number.isInteger) : []);
+let toastTimer;
+let attempt = read("davveroo-store-checkout", null);
+let checkoutBusy = false;
+let orderStatus = null;
+let cancelMessage = "";
+
+async function api(action = "", body) {
+  const response = await fetch("/api/shop" + action, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+  return result;
+}
+
+function toast(message) {
+  const status = $("#toast");
+  status.textContent = message;
+  status.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { status.hidden = true; }, 2500);
+}
+
+function tile(product) {
+  const image = product.imageUrl ? '<img src="' + esc(product.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+    : '<span aria-hidden="true">' + icon("box") + '</span>';
+  return '<div class="tile-art product-image">' + image + '</div>';
+}
+
+function productCard(product) {
+  const { id, stock, name, category, price } = product;
+  return '<article class="card"><a href="#/product/' + id + '" aria-label="Dettagli: ' + esc(name) + '">' + tile(product) + '</a>' +
+    '<button type="button" class="icon favorite" data-favorite="' + id + '" aria-label="Preferiti: ' + esc(name) +
+    '" aria-pressed="' + favorites.has(id) + '">' + icon("heart") + '</button><div class="card-body"><div class="eyebrow">' +
+    esc(category) + '</div><a href="#/product/' + id + '">' + esc(name) + '</a><div class="card-price"><span>' + cash(price) +
+    '</span><button type="button" class="btn outline" data-add="' + id + '" ' + (stock ? '' : 'disabled') + '>' +
+    (stock ? 'Aggiungi' : 'Esaurito') + '</button></div></div></article>';
+}
+
+function grid(products) {
+  return '<div class="grid">' + products.map(productCard).join("") + '</div>';
+}
+
+function pageHead(title, description = '') {
+  return '<div class="pagehead"><div class="wrap"><h1>' + esc(title) + '</h1>' +
+    (description ? '<p>' + esc(description) + '</p>' : '') + '</div></div>';
+}
+
+function home() {
+  const featured = store.products.slice(0, 4);
+  return '<section class="hero"><div class="wrap"><img src="/hero.svg" width="820" height="570" alt=""><div class="hero-copy">' +
+    '<h1>Tutto quello<br>che cerchi.<span>Davveroo.</span></h1><p>Dalla tecnologia per la tua scrivania agli accessori per la casa.</p>' +
+    '<a class="btn light" href="#/shop">Sfoglia il catalogo <span>↗</span></a></div></div></section>' +
+    '<section class="wrap section"><div class="section-head"><h2>Prodotti in evidenza</h2></div>' +
+    (featured.length ? grid(featured) : '<p>Il catalogo è in aggiornamento.</p>') + '</section>';
+}
+
+function shop(params) {
+  const category = params.get("category") ?? "";
+  const query = (params.get("q") || "").trim().slice(0, 100);
+  const sort = params.get("sort") || "new";
+  const normalize = value => value.toLocaleLowerCase("it").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const categories = [...new Set(store.products.map(product => product.category))].sort((a, b) => a.localeCompare(b, "it"));
+  const products = store.products.filter(product => (!category || product.category === category) &&
+    (!query || normalize([product.name, product.category, product.description, product.sku].join(" ")).includes(normalize(query))));
+  if (sort === "asc") products.sort((a, b) => a.price - b.price);
+  if (sort === "desc") products.sort((a, b) => b.price - a.price);
+  const categoryLink = label => {
+    const next = new URLSearchParams(params);
+    if (label) next.set("category", label);
+    else next.delete("category");
+    return '#/shop' + (next.size ? '?' + next : '');
+  };
+  return pageHead(query ? 'Risultati per “' + query + '”' : category || 'Catalogo') +
+    '<div class="wrap catalog"><aside class="filters" aria-label="Filtri"><h2>Categorie</h2>' +
+    ["", ...categories].map(label => '<a href="' + esc(categoryLink(label)) + '" aria-current="' + (category === label) +
+      '">' + esc(label || 'Tutte') + '</a>').join("") + '</aside><section aria-label="Risultati"><div class="toolbar"><span>' +
+    products.length + (products.length === 1 ? ' prodotto' : ' prodotti') + '</span><label>Ordina <select id="sort">' +
+    [["new", "Novità"], ["asc", "Prezzo crescente"], ["desc", "Prezzo decrescente"]].map(([value, name]) =>
+      '<option value="' + value + '" ' + (sort === value ? 'selected' : '') + '>' + name + '</option>').join("") +
+    '</select></label></div>' + (products.length ? grid(products) : '<div class="empty"><h2>Nessun prodotto trovato</h2>' +
+    '<a class="btn outline" href="#/shop">Mostra tutto</a></div>') + '</section></div>';
+}
+
+function detail(product) {
+  return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="#/shop?category=' +
+    encodeURIComponent(product.category) + '">← ' + esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' +
+    esc(product.description) + '</p><p class="muted">' + (product.stock ? 'Disponibile' : 'Esaurito') +
+    '</p><strong class="price-lg">' + cash(product.price) + '</strong><div class="product-actions"><button class="btn" data-add="' +
+    product.id + '" ' + (product.stock ? '' : 'disabled') + '>Aggiungi al carrello</button><button class="btn outline" data-favorite="' +
+    product.id + '" aria-pressed="' + favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
+      'Salva nei preferiti') + '</button></div></div></div>';
+}
+
+function cartLines() {
+  return [...cart].filter(([id]) => store.byId.has(id)).map(([id, quantity]) => ({ product: store.byId.get(id), quantity }));
+}
+
+function updateCart() {
+  const lines = cartLines();
+  const count = lines.reduce((total, line) => total + line.quantity, 0);
+  $("#cart-count").textContent = count;
+  $("#open-cart").setAttribute("aria-label", "Apri carrello, " + count + " articoli");
+  $("#cart-content").innerHTML = lines.length ?
+    '<div class="cart-list">' + lines.map(({ product, quantity }) => '<div class="cart-line">' + tile(product) +
+      '<div><a href="#/product/' + product.id + '" data-dismiss>' + esc(product.name) + '</a><div class="quantity">' +
+      '<button data-quantity="-1" data-id="' + product.id + '" aria-label="Diminuisci quantità">−</button><span>' + quantity +
+      '</span><button data-quantity="1" data-id="' + product.id + '" aria-label="Aumenta quantità" ' +
+      (quantity >= Math.min(product.stock, 20) ? 'disabled' : '') + '>+</button></div></div><b>' +
+      cash(product.price * quantity) + '</b></div>').join("") + '</div><div class="cart-foot"><div><strong>Subtotale</strong><strong>' +
+    cash(subtotal(lines)) + '</strong></div><a href="#/checkout" data-dismiss class="btn">Vai al riepilogo</a></div>' :
+    '<div class="cart-list"><h3>Il carrello è vuoto</h3></div><div class="cart-foot"><a href="#/shop" data-dismiss class="btn">Esplora il catalogo</a></div>';
+}
+
+function subtotal(lines) {
+  return lines.reduce((sum, { product, quantity }) => sum + product.price * quantity, 0);
+}
+
+function changeCart(id, delta) {
+  const product = store.byId.get(id);
+  if (!product) return false;
+  const before = cart.get(id) || 0;
+  const after = Math.max(0, Math.min(20, product.stock, before + delta));
+  if (before === after) return false;
+  if (after) cart.set(id, after);
+  else cart.delete(id);
+  persist(cartKey, Object.fromEntries(cart));
+  updateCart();
+  if (location.hash === "#/checkout") render();
+  return true;
+}
+
+function checkout() {
+  const lines = cartLines();
+  if (!lines.length) return '<div class="wrap checkout"><h1>Il carrello è vuoto</h1><a href="#/shop">Torna al catalogo</a></div>';
+  return '<div class="wrap checkout"><a class="text-link" href="#/shop">← Torna al catalogo</a><h1>Riepilogo ordine</h1>' +
+    '<div class="summary"><ul>' + lines.map(({ product, quantity }) =>
+      '<li>' + quantity + ' × ' + esc(product.name) + ' · ' + cash(product.price * quantity) + '</li>').join("") +
+    '</ul><p>Spedizione: ' + cash(store.shippingPrice) + '</p><strong>Totale IVA inclusa: ' +
+    cash(subtotal(lines) + store.shippingPrice) + '</strong></div>' +
+    (store.checkoutEnabled ? '<button id="pay" class="btn" type="button">Prosegui al pagamento</button>' :
+      '<p>Gli acquisti online saranno disponibili a breve.</p>') + '<p id="checkout-message" role="status">' + esc(cancelMessage) + '</p></div>';
+}
+
+async function startCheckout(control) {
+  if (checkoutBusy) return;
+  checkoutBusy = true;
+  control.disabled = true;
+  try {
+    const items = cartLines().map(({ product, quantity }) => ({ id: product.id, quantity }));
+    const signature = JSON.stringify(items);
+    if (!attempt || attempt.signature !== signature) {
+      attempt = { id: crypto.randomUUID(), signature, items };
+      persist("davveroo-store-checkout", attempt);
+    }
+    const result = await api("?action=checkout", { id: attempt.id, items });
+    const target = new URL(result.url);
+    if (target.origin !== "https://checkout.stripe.com") throw new Error("Indirizzo di pagamento non valido.");
+    location.assign(target.href);
+  } catch (error) {
+    if (error.status === 409) {
+      attempt = null;
+      persist("davveroo-store-checkout", null);
+      await loadCatalog();
+    }
+    const message = $("#checkout-message");
+    if (message) message.textContent = error.message || "Pagamento non disponibile. Riprova.";
+  } finally {
+    checkoutBusy = false;
+    control.disabled = false;
+  }
+}
+
+async function checkOrder(session) {
+  const status = await api("?action=status&session=" + encodeURIComponent(session));
+  if (["paid", "preparing", "shipped"].includes(status.status)) {
+    if (attempt?.items) {
+      for (const { id, quantity } of attempt.items) {
+        const remaining = (cart.get(id) || 0) - quantity;
+        if (remaining > 0) cart.set(id, remaining);
+        else cart.delete(id);
+      }
+    }
+    attempt = null;
+    persist("davveroo-store-checkout", null);
+    persist(cartKey, Object.fromEntries(cart));
+    updateCart();
+    return "Pagamento confermato. Grazie per il tuo ordine.";
+  }
+  if (status.status === "expired") return "La sessione di pagamento è scaduta.";
+  return "Pagamento in verifica. Ricarica questa pagina tra qualche secondo.";
+}
+
+function render() {
+  const [path, query] = location.hash.slice(1).split("?");
+  const params = new URLSearchParams(query);
+  if (path === "/ordine") {
+    const session = params.get("session");
+    if (orderStatus?.session !== session) {
+      orderStatus = { session, message: "Verifica dell’ordine in corso…" };
+      const current = orderStatus;
+      checkOrder(session).then(message => { current.message = message; render(); })
+        .catch(() => { current.message = "Impossibile verificare l’ordine. Riprova o contatta l’assistenza."; render(); });
+    }
+    main.innerHTML = pageHead("Il tuo ordine", orderStatus.message);
+    return;
+  }
+  if (store.loading) { main.innerHTML = pageHead("Caricamento catalogo…"); return; }
+  if (store.error) {
+    main.innerHTML = pageHead("Negozio temporaneamente indisponibile") +
+      '<div class="wrap section"><button class="btn" type="button" id="retry">Riprova</button></div>';
+    $("#retry").onclick = loadCatalog;
+    return;
+  }
+  if (!path || path === "/") main.innerHTML = home();
+  else if (path === "/shop") main.innerHTML = shop(params);
+  else if (path === "/checkout") main.innerHTML = checkout();
+  else if (path === "/favorites") {
+    const products = store.products.filter(product => favorites.has(product.id));
+    main.innerHTML = pageHead("Preferiti") + '<div class="wrap section">' +
+      (products.length ? grid(products) : '<p>Nessun preferito. <a href="#/shop">Sfoglia il catalogo</a></p>') + '</div>';
+  } else {
+    const product = path.startsWith("/product/") && store.byId.get(Number(path.slice(9)));
+    main.innerHTML = product ? detail(product) : pageHead("Pagina non trovata");
+  }
+  $("#sort")?.addEventListener("change", event => {
+    params.set("sort", event.target.value);
+    location.hash = "/shop?" + params;
+  });
+  $("#pay")?.addEventListener("click", event => startCheckout(event.currentTarget));
+}
+
+async function loadCatalog() {
+  store.loading = true;
+  store.error = false;
+  render();
+  try {
+    const data = await api();
+    Object.assign(store, data, { byId: new Map(data.products.map(product => [product.id, product])) });
+    let revised = false;
+    for (const [id, quantity] of cart) {
+      const available = store.byId.get(id)?.stock || 0;
+      const held = attempt?.items?.some(item => item.id === id && item.quantity === quantity);
+      if (available >= quantity || held) continue;
+      if (available) cart.set(id, available);
+      else cart.delete(id);
+      revised = true;
+    }
+    if (revised) {
+      persist(cartKey, Object.fromEntries(cart));
+      toast("Il carrello è stato aggiornato in base alla disponibilità.");
+    }
+  } catch { store.error = true; }
+  finally { store.loading = false; updateCart(); render(); }
+}
+
+document.addEventListener("click", event => {
+  const control = event.target.closest("[data-add],[data-quantity],[data-favorite],[data-dismiss]");
+  if (!control) return;
+  const { add, quantity, id, favorite } = control.dataset;
+  if (add) {
+    toast(changeCart(Number(add), 1) ? "Prodotto aggiunto al carrello" : "Quantità massima disponibile raggiunta");
+    if (!dialog.open) dialog.showModal();
+  }
+  if (quantity) {
+    changeCart(Number(id), Number(quantity));
+    document.querySelector('[data-id="' + id + '"][data-quantity="' + quantity + '"]:not(:disabled)')?.focus();
+  }
+  if (favorite) {
+    const productId = Number(favorite);
+    if (favorites.has(productId)) favorites.delete(productId);
+    else favorites.add(productId);
+    persist(favoriteKey, [...favorites]);
+    render();
+  }
+  if (control.hasAttribute("data-dismiss")) dialog.close();
 });
-$("#search").addEventListener("submit",e=>{e.preventDefault();const q=$("#query").value.trim().slice(0,80);location.hash=q?"/shop?"+new URLSearchParams({q}):"/shop"});
-$("#favorites").onclick=()=>{location.hash="/favorites"};$("#open-cart").onclick=()=>{renderCart();dialog.showModal()};$("#close-cart").onclick=()=>dialog.close();
-const menu=$("#mobile-nav");$("#open-menu").onclick=()=>{menu.hidden=!menu.hidden;$("#open-menu").setAttribute("aria-expanded",String(!menu.hidden))};
-window.addEventListener("hashchange",()=>{menu.hidden=true;$("#open-menu").setAttribute("aria-expanded","false");render();window.scrollTo(0,0)});
-renderCart();render();
+
+$("#search").addEventListener("submit", event => {
+  event.preventDefault();
+  const query = $("#query").value.trim();
+  location.hash = query ? "/shop?" + new URLSearchParams({ q: query }) : "/shop";
+});
+$("#favorites").onclick = () => { location.hash = "/favorites"; };
+$("#open-cart").onclick = () => { updateCart(); dialog.showModal(); };
+$("#close-cart").onclick = () => dialog.close();
+const menu = $("#mobile-nav");
+$("#open-menu").onclick = () => {
+  menu.hidden = !menu.hidden;
+  $("#open-menu").setAttribute("aria-expanded", String(!menu.hidden));
+};
+window.addEventListener("hashchange", () => {
+  menu.hidden = true;
+  $("#open-menu").setAttribute("aria-expanded", "false");
+  render();
+  window.scrollTo(0, 0);
+});
+
+async function initialize() {
+  const [route, query] = location.hash.slice(1).split("?");
+  const cancelled = new URLSearchParams(query).get("cancel");
+  if (route === "/checkout" && cancelled && cancelled === attempt?.id) {
+    try {
+      const result = await api("?action=cancel", { id: cancelled });
+      if (result.status === "expired") {
+        attempt = null;
+        persist("davveroo-store-checkout", null);
+        cancelMessage = "Pagamento annullato. Puoi riprovare.";
+      }
+      history.replaceState(null, "", "#/checkout");
+    } catch { cancelMessage = "Riprova tra poco o contatta l’assistenza."; }
+  }
+  updateCart();
+  await loadCatalog();
+}
+initialize();

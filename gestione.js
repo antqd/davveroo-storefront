@@ -1,69 +1,172 @@
 'use strict';
-(() => {
-  const view = document.querySelector('[data-section]');
-  if (!view) return;
-  const section = view.dataset.section, list = document.querySelector('#records');
-  const feedback = document.querySelector('#feedback');
-  const storageKey = 'davveroo.AdminDemo.v1';
-  const base = {products:[
-    {sku:'DEMO-01',name:'Cuffie wireless',price:79.90,qty:12},
-    {sku:'DEMO-02',name:'Monitor 24 pollici',price:139,qty:3},
-    {sku:'DEMO-03',name:'Tastiera compatta',price:49.90,qty:0}
-  ],orders:[
-    {id:'DEMO-1001',total:79.90,status:'Da preparare'},
-    {id:'DEMO-1002',total:139,status:'Spedito'}
-  ]};
-  let model = base;
-  try { const saved = JSON.parse(sessionStorage.getItem(storageKey)); if (Array.isArray(saved?.products) && Array.isArray(saved?.orders)) model = saved; } catch {}
-  const say = message => feedback.textContent = message;
-  const euro = new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'});
-  const save = () => { try { sessionStorage.setItem(storageKey,JSON.stringify(model)); say('Modifica di prova salvata in questa scheda.'); } catch { say('Modifica di prova applicata. Il browser non può conservarla dopo il cambio pagina.'); } };
-  const cell = (row,value) => {const node=row.insertCell(); if(value instanceof Node) node.append(value); else node.textContent=value; return node;};
-  const button = (label,fn) => { const el=document.createElement('button'); el.type='button'; el.className='secondary'; el.textContent=label; el.addEventListener('click',fn); return el; };
-  const form=document.querySelector('#product-form');
-  let editing=null;
-  function edit(product) {
-    editing=product ?? null; form.reset(); form.hidden=false;
-    for (const name of ['sku','name','price','qty']) form.elements[name].value=product?.[name] ?? '';
-    form.elements.sku.readOnly=!!product;
-    form.elements[product?'name':'sku'].focus();
+
+const view = document.querySelector('[data-section]');
+const section = view.dataset.section;
+const records = document.querySelector('#records');
+const feedback = document.querySelector('#feedback');
+const productForm = document.querySelector('#product-form');
+const settingsForm = document.querySelector('#settings-form');
+const formatPrice = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+const statusLabels = {
+  pending: 'In attesa di pagamento', paid: 'Pagato', preparing: 'In preparazione',
+  shipped: 'Spedito', expired: 'Scaduto',
+};
+
+let editing = null;
+
+async function request(body) {
+  const response = await fetch('/admin?dati=' + section, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+function cell(row, value) {
+  const td = row.insertCell();
+  if (value instanceof Node) td.append(value);
+  else td.textContent = value;
+  return td;
+}
+
+function button(label, action) {
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.className = 'secondary';
+  control.textContent = label;
+  control.addEventListener('click', () => action(control));
+  return control;
+}
+
+function price(cents) { return formatPrice.format(cents / 100); }
+
+function edit(product = null) {
+  editing = product;
+  productForm.reset();
+  for (const name of ['sku', 'name', 'description', 'category', 'imageUrl', 'stock']) {
+    productForm.elements[name].value = product?.[name] ?? '';
   }
-  if(form){
-    document.querySelector('#add').addEventListener('click',()=>edit());
-    document.querySelector('#cancel-edit').addEventListener('click',()=>{form.hidden=true; editing=null;document.querySelector('#add').focus();});
-    form.addEventListener('submit',event=>{
-      event.preventDefault();
-      if(!form.reportValidity()) return;
-      const data=new FormData(form);
-      const sku=String(data.get('sku')).trim(), name=String(data.get('name')).trim();
-      if(!sku||!name){say('Inserisci uno SKU e un nome.');return;}
-      if(!editing && model.products.some(p=>p.sku.toUpperCase()===sku.toUpperCase())){say('Questo SKU esiste già.');return;}
-      const product={sku,name,price:Number(data.get('price')),qty:Number(data.get('qty'))};
-      if(editing) Object.assign(editing,product); else model.products.push(product);
-      form.hidden=true;editing=null;save();render();document.querySelector('#add').focus();
+  productForm.elements.price.value = product ? (product.price / 100).toFixed(2) : '';
+  productForm.elements.active.checked = product?.active ?? false;
+  productForm.hidden = false;
+  productForm.elements.sku.focus();
+}
+
+function showProduct(product) {
+  const row = records.insertRow();
+  cell(row, product.sku);
+  cell(row, product.name);
+  if (section === 'catalogo') {
+    cell(row, price(product.price));
+    cell(row, product.stock);
+    cell(row, product.active ? 'Pubblicato' : 'Bozza');
+    cell(row, button('Modifica', () => edit(product)));
+    return;
+  }
+  const input = document.createElement('input');
+  Object.assign(input, { type: 'number', min: 0, max: 999999, step: 1, required: true, value: product.stock });
+  input.setAttribute('aria-label', 'Disponibilità ' + product.sku);
+  const container = document.createElement('div');
+  container.className = 'stock';
+  container.append(input, button('Salva', control => {
+    if (input.reportValidity()) save(control, { id: product.id, version: product.version, stock: input.valueAsNumber });
+  }));
+  cell(row, container);
+}
+
+function showOrder(order) {
+  const row = records.insertRow();
+  cell(row, order.id + ' · ' + new Date(order.createdAt).toLocaleString('it-IT'));
+  const detail = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = order.items.map(item => item.quantity + ' × ' + item.name).join(', ');
+  detail.append(summary);
+  const { customer } = order;
+  if (customer) {
+    const address = customer.address ?? {};
+    const shipping = document.createElement('p');
+    shipping.textContent = [customer.name, customer.email, address.line1, address.line2, address.postal_code, address.city, address.state, address.country].filter(Boolean).join(' · ');
+    detail.append(shipping);
+  }
+  cell(row, detail);
+  cell(row, price(order.amount));
+  const status = cell(row, statusLabels[order.status] ?? order.status);
+  if (order.tracking) status.append(document.createElement('br'), 'Tracking ' + order.tracking);
+  if (order.status === 'paid') {
+    status.append(document.createElement('br'), button('Avvia preparazione', control => save(control, { id: order.id, status: 'preparing' })));
+  }
+  if (order.status === 'preparing') {
+    const tracking = document.createElement('input');
+    tracking.maxLength = 160;
+    tracking.placeholder = 'Codice di tracking';
+    tracking.setAttribute('aria-label', 'Codice di tracking per ' + order.id);
+    status.append(tracking, button('Segna spedito', control => save(control, { id: order.id, status: 'shipped', tracking: tracking.value })));
+  }
+}
+
+async function load() {
+  const data = await request();
+  if (settingsForm) {
+    const fields = settingsForm.elements;
+    fields.countries.value = data.countries.join(', ');
+    fields.shippingPrice.value = (data.shippingPrice / 100).toFixed(2);
+    fields.checkoutEnabled.checked = data.checkoutEnabled;
+    fields.checkoutEnabled.disabled = !data.paymentsConfigured;
+    settingsForm.hidden = false;
+    return data.paymentsConfigured ? '' : 'Pagamenti Stripe in attesa di configurazione.';
+  }
+  records.replaceChildren();
+  for (const record of data) (section === 'ordini' ? showOrder : showProduct)(record);
+  return data.length ? '' : section === 'ordini' ? 'Nessun ordine ricevuto.' : 'Nessun prodotto inserito.';
+}
+
+async function save(control, body, after) {
+  control.disabled = true;
+  feedback.textContent = 'Salvataggio…';
+  try {
+    await request(body);
+    after?.();
+    await load();
+    feedback.textContent = 'Modifiche salvate.';
+  } catch (error) {
+    feedback.textContent = error.message || 'Salvataggio non riuscito.';
+  } finally {
+    control.disabled = false;
+  }
+}
+
+if (productForm) {
+  const add = document.querySelector('#add');
+  const close = () => { productForm.hidden = true; editing = null; add.focus(); };
+  add.addEventListener('click', () => edit());
+  document.querySelector('#cancel-edit').addEventListener('click', close);
+  productForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(productForm));
+    save(event.submitter, {
+      ...data,
+      id: editing?.id,
+      version: editing?.version,
+      price: Math.round(Number(data.price) * 100),
+      stock: Number(data.stock),
+      active: productForm.elements.active.checked,
+    }, close);
+  });
+}
+
+if (settingsForm) {
+  settingsForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const { countries, shippingPrice, checkoutEnabled } = settingsForm.elements;
+    save(event.submitter, {
+      countries: countries.value.split(',').map(country => country.trim().toUpperCase()).filter(Boolean),
+      shippingPrice: Math.round(shippingPrice.valueAsNumber * 100),
+      checkoutEnabled: checkoutEnabled.checked,
     });
-  }
-  function render(){
-    list.replaceChildren();
-    if(section==='ordini'){
-      for(const order of model.orders){
-        const row=list.insertRow();cell(row,order.id);cell(row,euro.format(order.total));
-        const select=document.createElement('select');select.setAttribute('aria-label','Stato '+order.id);
-        for(const status of ['Da preparare','In preparazione','Spedito','Annullato']){
-          const option=document.createElement('option');option.value=status;option.textContent=status;select.append(option);
-        }
-        select.value=order.status;select.addEventListener('change',()=>{order.status=select.value;save();});cell(row,select);
-      }
-    } else for(const product of model.products){
-      const row=list.insertRow();cell(row,product.sku);cell(row,product.name);
-      if(section==='catalogo'){cell(row,euro.format(product.price));cell(row,product.qty);cell(row,button('Modifica',()=>edit(product)));}
-      else{
-        const input=document.createElement('input'); Object.assign(input,{type:'number',min:0,max:999999,step:1,required:true,value:product.qty});
-        input.setAttribute('aria-label','Disponibilità '+product.sku);
-        const box=document.createElement('div');box.className='stock';
-        box.append(input,button('Aggiorna',()=>{if(!input.reportValidity()) return;product.qty=input.valueAsNumber;save();}));cell(row,box);
-      }
-    }
-  }
-  render();
-})();
+  });
+}
+
+load().then(message => { feedback.textContent = message; }).catch(error => { feedback.textContent = error.message; });
