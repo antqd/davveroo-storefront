@@ -85,11 +85,14 @@ function productCard(product, matching) {
   const price = shownPrice(product, variants);
   const matchingChoice = matching?.length === 1 && matching[0].id ? "?variant=" + matching[0].id : "";
   const productUrl = "#/product/" + id + matchingChoice;
-  const control = product.usesVariants
+  const control = product.isDemo
+    ? '<a class="btn outline" href="' + productUrl + '">Vedi scheda</a>'
+    : product.usesVariants
     ? '<a class="btn outline" href="' + productUrl + '">Vedi varianti</a>'
     : '<button type="button" class="btn outline" data-add="' + id + '" ' + (available ? '' : 'disabled') + '>' +
       (available ? 'Aggiungi' : 'Esaurito') + '</button>';
   return '<article class="card"><a href="' + productUrl + '" aria-label="Dettagli: ' + esc(name) + '">' + tile(product) + '</a>' +
+    (product.isDemo ? '<span class="demo-badge">Demo</span>' : '') +
     '<button type="button" class="icon favorite" data-favorite="' + id + '" aria-label="Preferiti: ' + esc(name) +
     '" aria-pressed="' + favorites.has(id) + '">' + icon("heart") + '</button><div class="card-body"><div class="eyebrow">' +
     esc([brand, category].filter(Boolean).join(" · ")) + '</div><a href="' + productUrl + '">' +
@@ -107,7 +110,7 @@ function pageHead(title, description = '') {
 }
 
 function home() {
-  const featured = store.products.slice(0, 4);
+  const featured = [...store.products.filter(product => !product.isDemo), ...store.products.filter(product => product.isDemo)].slice(0, 4);
   return '<section class="hero"><div class="wrap"><img src="/hero.svg" width="820" height="570" alt=""><div class="hero-copy">' +
     '<h1>Tutto quello<br>che cerchi.<span>Davveroo.</span></h1><p>Dalla tecnologia per la tua scrivania agli accessori per la casa.</p>' +
     '<a class="btn light" href="#/shop">Sfoglia il catalogo <span>↗</span></a></div></div></section>' +
@@ -263,12 +266,14 @@ function detail(product, params) {
   ].filter(Boolean);
   const features = details.length ? '<dl class="product-specifications">' + details.map(([name, value]) =>
     '<div><dt>' + esc(name) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '';
+  const status = product.isDemo ? 'Prodotto dimostrativo. L’acquisto non è disponibile.' : inStock ? 'Disponibile' : 'Esaurito';
+  const buy = product.isDemo ? '' : '<button class="btn" data-add="' + lineKey(product.id, selection?.id) +
+    '" ' + (inStock && selection ? '' : 'disabled') + '>Aggiungi al carrello</button>';
   return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="' + esc(category) + '">← ' +
     esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' + esc(product.description) + '</p>' + features +
-    '<strong class="price-lg">' + displayed + '</strong>' + options + '<p class="muted">' +
-    (inStock ? 'Disponibile' : 'Esaurito') + '</p><div class="product-actions"><button class="btn" data-add="' +
-    lineKey(product.id, selection?.id) + '" ' + (inStock && selection ? '' : 'disabled') +
-    '>Aggiungi al carrello</button><button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
+    '<strong class="price-lg">' + displayed + '</strong>' + options + '<p class="' +
+    (product.isDemo ? 'demo-note' : 'muted') + '">' + status + '</p><div class="product-actions">' + buy +
+    '<button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
     favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
       'Salva nei preferiti') + '</button></div></div></div>';
 }
@@ -280,7 +285,7 @@ function lineKey(id, variantId) {
 function cartProduct(key) {
   const [id, variantId] = key.split(':').map(Number);
   const product = store.byId.get(id);
-  if (!product) return null;
+  if (!product || product.isDemo) return null;
   if (!product.usesVariants) return variantId ? null : product;
   const variant = offers(product).find(item => item.id === variantId);
   return variant ? { ...product, price: variant.price, stock: variant.stock, optionTitle: variantLabel(variant), variantId } : null;

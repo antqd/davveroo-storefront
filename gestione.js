@@ -79,6 +79,7 @@ function edit(product = null) {
   productForm.elements.imageUrl.value = product?.imageUrl?.startsWith('https://') ? product.imageUrl : '';
   productForm.elements.price.value = product ? (product.price / 100).toFixed(2) : '';
   productForm.elements.active.checked = product?.active ?? false;
+  productForm.querySelector("#demo-editor-note").hidden = !product?.isDemo;
   detailsEditor.load(product, categories);
   document.querySelector('#remove-image-control').hidden = !product?.imageUrl;
   setPreview(storedPreview(product));
@@ -165,7 +166,7 @@ function showProduct(product) {
   const minimum = prices.length ? Math.min(...prices) : product.price;
   cell(row, prices.some(value => value !== minimum) ? 'Da ' + price(minimum) : price(minimum));
   cell(row, product.usesVariants ? variants.reduce((sum, variant) => sum + variant.stock, 0) : product.stock);
-  cell(row, product.active ? 'Pubblicato' : 'Bozza');
+  cell(row, [product.active ? 'Pubblicato' : 'Bozza', product.isDemo ? 'Demo' : ''].filter(Boolean).join(' · '));
   cell(row, button('Modifica', () => edit(product)));
 }
 
@@ -181,7 +182,9 @@ function renderProducts() {
       const id = product.categoryId || (legacy?.length === 1 ? legacy[0].id : null);
       if (!tree.contains(id, category)) return false;
     }
-    if (visibility && product.active !== (visibility === 'live')) return false;
+    if (visibility === 'demo' && !product.isDemo) return false;
+    if (visibility === 'live' && !product.active) return false;
+    if (visibility === 'draft' && product.active) return false;
     const text = [product.sku, product.name, product.brand, product.category, ...product.variants.map(item => item.sku)].join(' ');
     return !search || catalogSearchKey(text).includes(search);
   });

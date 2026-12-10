@@ -75,6 +75,7 @@ const productForm = `<form id="product-form" hidden>
     <label class="check" id="remove-image-control" hidden><input name="removeImage" type="checkbox"> Rimuovi l’immagine attuale</label>
   </div>
   <label class="wide">Descrizione<textarea name="description" rows="4" maxlength="4000"></textarea></label>
+  <p id="demo-editor-note" class="wide admin-demo-note" hidden>Prodotto demo. Puoi modificare la scheda, le varianti e la visibilità.</p>
   <label class="check"><input name="active" type="checkbox"> Visibile nel negozio</label>
   <div class="actions"><button type="submit">Salva prodotto</button><button type="button" class="secondary" id="cancel-edit">Annulla</button></div>
 </form>`;
@@ -87,7 +88,7 @@ const categoryForm = `<form id="category-form" hidden>
 const productFilters = `<div class="admin-filters">
   <label>Cerca prodotto<input type="search" id="filter-products" placeholder="Nome, SKU o marchio"></label>
   <label>Categoria<select id="filter-category"><option value="">Tutte le categorie</option></select></label>
-  <label>Visibilità<select id="filter-visibility"><option value="">Tutti</option><option value="live">Pubblicati</option><option value="draft">Bozze</option></select></label>
+  <label>Visibilità<select id="filter-visibility"><option value="">Tutti</option><option value="live">Pubblicati</option><option value="draft">Bozze</option><option value="demo">Demo</option></select></label>
 </div>`;
 
 const settingsForm = `<form id="settings-form" hidden>

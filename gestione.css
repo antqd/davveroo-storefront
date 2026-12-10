@@ -21,3 +21,4 @@ textarea{display:block;width:100%;margin-top:.25rem;padding:.65rem;border:1px so
 .product-table-meta{display:block;color:#475569;margin-top:.18rem}
 @media(max-width:680px){.admin-filters{grid-template-columns:1fr 1fr}.admin-filters label:first-child{grid-column:1/-1}.variant-top,.catalog-property-row{grid-template-columns:1fr 1fr}.catalog-property-row button{justify-self:start}}
 @media(max-width:420px){#category-form,.variant-top{grid-template-columns:1fr}}
+.admin-demo-note{margin:0;padding:.6rem .75rem;border-radius:.55rem;background:#eef4fe;color:#234781;font-size:.86rem}

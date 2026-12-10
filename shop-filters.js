@@ -85,7 +85,7 @@ export function catalogView(products, categories, params) {
   const selected = selection(params);
   const usedCategories = new Set();
   const legacy = new Set();
-  const withinRange = offer => (!inStock || offer.stock > 0) &&
+  const withinRange = (offer, product) => (!inStock || (!product.isDemo && offer.stock > 0)) &&
     (min === null || offer.price >= min) && (max === null || offer.price <= max);
   const base = [];
   for (const product of products) {
@@ -107,7 +107,7 @@ export function catalogView(products, categories, params) {
       const index = searchable(product, path, entries);
       if (!terms.every(term => index.includes(term))) continue;
     }
-    const available = entries.filter(entry => withinRange(entry.offer));
+    const available = entries.filter(entry => withinRange(entry.offer, product));
     if (available.length) base.push({ product, entries: available });
   }
 

@@ -278,3 +278,5 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;height:100dvh;max-height:none;wi
 .catalog-faceted .card-body{overflow-wrap:anywhere}
 #show-filter-results{display:none}#catalog-results{scroll-margin-top:90px}
 @media(max-width:740px){#show-filter-results{display:flex;width:100%;margin-top:14px}}
+.demo-badge{position:absolute;top:10px;left:10px;padding:4px 9px;border-radius:20px;background:#fff;color:#254680;font-weight:800;font-size:.73rem;border:1px solid #dfe7f7;box-shadow:0 2px 6px #18346c16}
+.demo-note{padding:9px 12px;border:1px solid #dbE6f8;border-radius:9px;background:#eef4fe;color:#254680;font-size:.89rem}
