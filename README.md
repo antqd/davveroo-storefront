@@ -8,3 +8,8 @@ Home, catalogo, ricerca, filtri, ordinamento, schede, preferiti, carrello latera
 - Collegare il checkout esistente o implementarne uno server-side dopo accordo sulla soluzione; collaudare un ordine completo e la gestione degli esiti. Non riusare i servizi, gli account o le chiavi DMStreetwear.
 - Predisporre URL dei prodotti e redirect SEO da quelli esistenti, pagine legali e resi, e un piano di rollback. Il dominio davveroo.it e il DNS attuale non sono stati modificati.
 - Sostituire il routing ad hash con URL indicizzabili prima del lancio.
+
+## Pannello privato /admin
+Per attivarlo, genera un codice con `openssl rand -hex 32` e salvalo in Vercel come variabile **Sensitive / Production** `DAVVEROO_ADMIN_ACCESS_CODE`. Poi esegui un nuovo deploy. Conserva il codice nel tuo gestore password, non nel repository. La sessione dura 4 ore ed è limitata al dominio su cui è aperta. Per revocare tutte le sessioni, cambia il codice e ridistribuisci.
+
+Catalogo, magazzino e ordini usano solo dati inventati in `gestione.js`. Le modifiche di prova stanno in `sessionStorage`; non sono sincronizzate. Per il database, aggiungi operazioni server dietro lo stesso controllo di accesso; non esporre credenziali al browser. Per operatori multipli o dati reali, aggiungi identità individuali, ruoli e audit prima dell'attivazione.
