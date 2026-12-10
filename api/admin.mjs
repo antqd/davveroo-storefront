@@ -19,7 +19,7 @@ function render(title, content, script = false) {
 function page(status,title,content,options={}) {
   return new Response(render(title,content,options.script),{status,headers:{
     'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow',
-    'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+    'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     ...options.headers
   }});
