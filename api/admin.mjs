@@ -1,12 +1,16 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 
 import { readBody, reply, shopRequest } from './shop.mjs';
 
 const COOKIE = '__Host-davveroo-admin';
 const TTL = 4 * 60 * 60;
+const ADMIN_EMAIL = 'info@davveroo.it';
+const derivePassword = promisify(scrypt);
+const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const digest = value => createHash('sha256').update(value).digest();
 const equal = (a,b) => timingSafeEqual(digest(a),digest(b));
-const sign = (key, host, value) => createHmac('sha256',key).update('davveroo-admin:v1:' + host + ':' + value).digest('hex');
+const sign = (key, host, value) => createHmac('sha256',key).update('davveroo-admin:v2:' + host + ':' + value).digest('hex');
 const cookie = (value,age) => COOKIE + '=' + value + '; Path=/; Max-Age=' + age + '; Secure; HttpOnly; SameSite=Strict';
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const nav = [['catalogo','Catalogo'],['magazzino','Magazzino'],['ordini','Ordini'],['impostazioni','Spedizioni e pagamenti']];
@@ -31,10 +35,12 @@ function redirect(setCookie) {
   return plain(303,null,{Location:'/admin','Set-Cookie':setCookie});
 }
 function brand(){return '<a class="brand" href="/"><img src="/mark.svg" alt="" width="34" height="34"> <span>Davveroo<small>Gestione negozio</small></span></a>';}
-function login(status=200,error='') {
+function login(status=200,error='',email='') {
   return page(status,'Accesso riservato','<main class="auth"><section class="card authcard">' + brand() + '<p class="eyebrow">Area riservata</p><h1>Accesso al pannello</h1>' +
     (status===503 ? '<p>Il pannello è bloccato finché non viene configurato l’accesso.</p>' :
-    '<p>Inserisci il codice amministratore.</p><form method="post" action="/admin"><input type="hidden" name="action" value="login"><label>Codice di accesso<input type="password" name="code" autocomplete="current-password" maxlength="64" required></label>' +
+    '<form method="post" action="/admin"><input type="hidden" name="action" value="login">' +
+    '<label>Email<input type="email" name="email" value="' + esc(email) + '" autocomplete="username" maxlength="254" required></label>' +
+    '<label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>' +
     (error ? '<p role="alert" class="error">'+esc(error)+'</p>' : '') + '<button type="submit">Entra</button></form>') + '</section></main>');
 }
 const productForm = `<form id="product-form" hidden>
@@ -90,11 +96,21 @@ async function adminData(request, url, authenticated) {
   return shopRequest('/admin' + path, { method: 'POST', body: input, privateAccess: true });
 }
 
-export async function handle(request,key=process.env.DAVVEROO_ADMIN_ACCESS_CODE,now=Math.floor(Date.now()/1000)){
+async function acceptsLogin(email, password, verifier) {
+  if (!password || password.length > 128) return false;
+  const [salt, expected] = verifier.split(':').map(value => Buffer.from(value, 'hex'));
+  const actual = await derivePassword(password, salt, expected.length, scryptOptions);
+  return timingSafeEqual(actual, expected) && equal(email.trim().toLowerCase(), ADMIN_EMAIL);
+}
+
+export async function handle(request, config = process.env, now = Math.floor(Date.now() / 1000)) {
   const url = new URL(request.url);
   const host = url.host;
   if (!['GET','HEAD','POST'].includes(request.method)) return plain(405,'Metodo non consentito',{Allow:'GET, HEAD, POST'});
-  if (!/^[a-f0-9]{64}$/.test(key ?? '')) return login(503);
+  const verifier = config.DAVVEROO_ADMIN_PASSWORD_HASH;
+  const sessionKey = config.DAVVEROO_ADMIN_SESSION_KEY;
+  if (!/^[a-f0-9]{64}:[a-f0-9]{128}$/.test(verifier ?? '') || !/^[a-f0-9]{64}$/.test(sessionKey ?? '')) return login(503);
+  const key = createHmac('sha256', Buffer.from(sessionKey, 'hex')).update(verifier).digest();
   const match=(request.headers.get('cookie')||'').split(';').map(c=>c.trim()).find(c=>c.startsWith(COOKIE+'='));
   const session=match?.slice(COOKIE.length+1) || '';
   const token=/^(\d{10})\.([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(session);
@@ -105,12 +121,15 @@ export async function handle(request,key=process.env.DAVVEROO_ADMIN_ACCESS_CODE,
     const mime=(request.headers.get('content-type')||'').split(';')[0].trim();
     if (mime!=='application/x-www-form-urlencoded') return plain(415,'Formato non supportato');
     let form;
-    try { form = new URLSearchParams(await readBody(request, 1024)); }
+    try { form = new URLSearchParams(await readBody(request, 2048)); }
     catch (error) { return plain(error instanceof RangeError ? 413 : 400, 'Richiesta non valida'); }
     if (form.get('action')==='logout') return redirect(cookie('',0));
     if (form.get('action')!=='login') return plain(400,'Azione non valida');
-    const code=form.get('code')||'';
-    if (!/^[a-f0-9]{64}$/.test(code)||!equal(code,key)) return login(401,'Codice non valido.');
+    const email = form.get('email') || '';
+    const password = form.get('password') || '';
+    if (!await acceptsLogin(email.slice(0, 255), password, verifier)) {
+      return login(401, 'Email o password non valide.', email.slice(0, 254));
+    }
     const body=(now+TTL)+'.'+randomBytes(16).toString('hex');
     return redirect(cookie(body+'.'+sign(key,host,body),TTL));
   }

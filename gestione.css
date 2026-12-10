@@ -4,3 +4,4 @@ textarea{display:block;width:100%;margin-top:.25rem;padding:.65rem;border:1px so
 .wide{grid-column:1/-1}.check{display:flex;align-items:center;gap:.55rem}.check input{width:auto;margin:0}
 #settings-form{display:grid;gap:1rem;max-width:32rem}#settings-form button{justify-self:start}
 .content>.card{margin-top:1rem}button:disabled{opacity:.55;cursor:wait}td details{min-width:12rem}summary{cursor:pointer}
+.authcard label + label{margin-top:.75rem}

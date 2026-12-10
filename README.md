@@ -6,7 +6,7 @@ privato `davveroo-backend`. Le API Vercel inoltrano solo le operazioni del negoz
 
 ## Primo avvio
 
-1. Apri `/admin` con il codice amministratore.
+1. Apri `/admin` e accedi con `info@davveroo.it` e la password amministratore.
 2. In **Catalogo**, aggiungi i prodotti reali con SKU, categoria, prezzo IVA
    inclusa, disponibilità e, se presente, URL HTTPS dell’immagine. Spunta
    **Visibile nel negozio** per pubblicarli. Per ritirare un articolo, togli la spunta.
@@ -16,10 +16,13 @@ privato `davveroo-backend`. Le API Vercel inoltrano solo le operazioni del negoz
 4. In **Ordini**, apri i dettagli degli ordini pagati, avvia la preparazione e
    registra la spedizione e il tracking.
 
-Su Vercel, configura le variabili Sensitive `DAVVEROO_ADMIN_ACCESS_CODE` (64
-caratteri esadecimali) e `DAVVEROO_SHOP_SERVICE_TOKEN` (lo stesso segreto del
-backend `STOREFRONT_ADMIN_TOKEN`). Un nuovo deploy carica le modifiche a queste
-variabili. La sessione amministratore scade dopo quattro ore.
+Su Vercel, configura come Sensitive `DAVVEROO_ADMIN_PASSWORD_HASH` (sale e hash
+esadecimali separati da `:`, derivati con scrypt: N=32768, r=8, p=3, sale di 32
+byte e risultato di 64 byte), `DAVVEROO_ADMIN_SESSION_KEY` (32 byte casuali
+esadecimali) e `DAVVEROO_SHOP_SERVICE_TOKEN` (lo stesso segreto del backend
+`STOREFRONT_ADMIN_TOKEN`). Un nuovo deploy carica le modifiche a queste variabili.
+La sessione amministratore scade dopo quattro ore. Il cambio password invalida
+le sessioni esistenti.
 
 Per avviare anche le funzioni API in locale, usa `vercel dev`. Il backend di
 produzione è l’origine configurata in `api/shop.mjs`.
