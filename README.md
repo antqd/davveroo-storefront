@@ -8,7 +8,8 @@ privato `davveroo-backend`. Le API Vercel inoltrano solo le operazioni del negoz
 
 1. Apri `/admin` e accedi con `info@davveroo.it` e la password amministratore.
 2. In **Catalogo**, aggiungi i prodotti reali con SKU, categoria, prezzo IVA
-   inclusa, disponibilità e, se presente, URL HTTPS dell’immagine. Spunta
+   inclusa e disponibilità. Puoi caricare un’immagine JPEG, PNG o WebP dal computer
+   (fino a 20 MB, ridimensionata al salvataggio) o indicare un URL HTTPS. Spunta
    **Visibile nel negozio** per pubblicarli. Per ritirare un articolo, togli la spunta.
 3. In **Spedizioni e pagamenti**, imposta i Paesi di destinazione e la tariffa per
    ordine, quindi abilita gli acquisti online. Stripe gestisce il pagamento con carta

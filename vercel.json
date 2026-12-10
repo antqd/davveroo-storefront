@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/storefront/images/:key",
+      "destination": "https://api.davveroo.it/api/storefront/images/:key"
+    },
+    {
       "source": "/admin",
       "destination": "/api/admin"
     }

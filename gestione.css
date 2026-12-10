@@ -5,3 +5,5 @@ textarea{display:block;width:100%;margin-top:.25rem;padding:.65rem;border:1px so
 #settings-form{display:grid;gap:1rem;max-width:32rem}#settings-form button{justify-self:start}
 .content>.card{margin-top:1rem}button:disabled{opacity:.55;cursor:wait}td details{min-width:12rem}summary{cursor:pointer}
 .authcard label + label{margin-top:.75rem}
+.product-photo{display:grid;gap:.6rem;padding-block:.5rem}.product-photo small{color:#475569}
+#image-preview{display:block;width:min(100%,16rem);max-height:12rem;object-fit:contain;object-position:left;border-radius:.55rem}

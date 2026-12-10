@@ -13,6 +13,9 @@ const statusLabels = {
 };
 
 let editing = null;
+let previewUrl = '';
+const imageFileTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const uploadedPrefix = '/api/storefront/images/';
 
 async function request(body) {
   const response = await fetch('/admin?dati=' + section, body === undefined ? {} : {
@@ -43,16 +46,66 @@ function button(label, action) {
 
 function price(cents) { return formatPrice.format(cents / 100); }
 
+function setPreview(url, objectUrl = false) {
+  const preview = document.querySelector('#image-preview');
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = objectUrl ? url : '';
+  preview.hidden = !url;
+  if (url) preview.src = url;
+  else preview.removeAttribute('src');
+}
+
+function storedPreview(product) {
+  const image = product?.imageUrl ?? '';
+  if (image.startsWith(uploadedPrefix)) return '/admin?immagine=' + encodeURIComponent(image.slice(uploadedPrefix.length));
+  return image.startsWith('https://') ? image : '';
+}
+
 function edit(product = null) {
   editing = product;
   productForm.reset();
-  for (const name of ['sku', 'name', 'description', 'category', 'imageUrl', 'stock']) {
+  for (const name of ['sku', 'name', 'description', 'category', 'stock']) {
     productForm.elements[name].value = product?.[name] ?? '';
   }
+  productForm.elements.imageUrl.value = product?.imageUrl?.startsWith('https://') ? product.imageUrl : '';
   productForm.elements.price.value = product ? (product.price / 100).toFixed(2) : '';
   productForm.elements.active.checked = product?.active ?? false;
+  document.querySelector('#remove-image-control').hidden = !product?.imageUrl;
+  setPreview(storedPreview(product));
   productForm.hidden = false;
   productForm.elements.sku.focus();
+}
+
+function checkFile(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Scegli un’immagine di massimo 20 MB.');
+  if (file.type && !imageFileTypes.has(file.type)) throw new Error('Scegli un’immagine JPEG, PNG o WebP.');
+}
+
+async function prepareImage(file) {
+  checkFile(file);
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); }
+  catch { throw new Error('Impossibile leggere l’immagine. Scegli un altro file.'); }
+  const canvas = document.createElement('canvas');
+  try {
+    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    for (const quality of [0.86, 0.72, 0.65, 0.60, 0.55]) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+      if (blob?.size && blob.size <= 650 * 1024) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 16384) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
+        }
+        return btoa(binary);
+      }
+      scale *= 0.72;
+    }
+  } finally { bitmap.close(); }
+  throw new Error('Impossibile ridimensionare l’immagine. Scegli un file più piccolo.');
 }
 
 function showProduct(product) {
@@ -140,20 +193,81 @@ async function save(control, body, after) {
 
 if (productForm) {
   const add = document.querySelector('#add');
-  const close = () => { productForm.hidden = true; editing = null; add.focus(); };
+  const { imageFile, imageUrl, removeImage } = productForm.elements;
+  const removeControl = document.querySelector('#remove-image-control');
+  const close = () => {
+    productForm.hidden = true;
+    editing = null;
+    setPreview('');
+    add.focus();
+  };
   add.addEventListener('click', () => edit());
   document.querySelector('#cancel-edit').addEventListener('click', close);
-  productForm.addEventListener('submit', event => {
+  imageFile.addEventListener('change', () => {
+    const file = imageFile.files[0];
+    if (!file) {
+      setPreview(imageUrl.value || storedPreview(editing));
+      return;
+    }
+    try {
+      checkFile(file);
+      imageUrl.value = '';
+      removeImage.checked = false;
+      removeControl.hidden = false;
+      setPreview(URL.createObjectURL(file), true);
+    } catch (error) {
+      imageFile.value = '';
+      feedback.textContent = error.message;
+    }
+  });
+  imageUrl.addEventListener('change', () => {
+    if (imageUrl.value) {
+      imageFile.value = '';
+      removeImage.checked = false;
+      removeControl.hidden = false;
+      setPreview(imageUrl.validity.valid && imageUrl.value.startsWith('https://') ? imageUrl.value : '');
+    } else {
+      setPreview(imageFile.files.length || removeImage.checked ? '' : storedPreview(editing));
+    }
+  });
+  removeImage.addEventListener('change', () => {
+    if (removeImage.checked) {
+      imageFile.value = '';
+      imageUrl.value = '';
+    }
+    setPreview(removeImage.checked ? '' : storedPreview(editing));
+  });
+  productForm.addEventListener('submit', async event => {
     event.preventDefault();
-    const data = Object.fromEntries(new FormData(productForm));
-    save(event.submitter, {
-      ...data,
-      id: editing?.id,
-      version: editing?.version,
-      price: Math.round(Number(data.price) * 100),
-      stock: Number(data.stock),
-      active: productForm.elements.active.checked,
-    }, close);
+    const control = event.submitter;
+    if (control.disabled) return;
+    const { imageFile: file, removeImage: remove, ...data } = Object.fromEntries(new FormData(productForm));
+    const product = editing;
+    const photoSelected = Boolean(file?.size);
+    control.disabled = true;
+    add.disabled = true;
+    const cancel = document.querySelector('#cancel-edit');
+    cancel.disabled = true;
+    try {
+      if (photoSelected) feedback.textContent = 'Preparazione immagine…';
+      const imageData = photoSelected ? await prepareImage(file) : undefined;
+      await save(control, {
+        ...data,
+        id: product?.id,
+        version: product?.version,
+        price: Math.round(Number(data.price) * 100),
+        stock: Number(data.stock),
+        active: productForm.elements.active.checked,
+        keepImage: !remove && !data.imageUrl && !imageData && product?.imageUrl?.startsWith(uploadedPrefix),
+        imageData,
+      }, close);
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      control.disabled = false;
+      add.disabled = false;
+      cancel.disabled = false;
+    }
   });
 }
 

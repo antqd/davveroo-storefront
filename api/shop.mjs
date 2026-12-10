@@ -1,6 +1,6 @@
 const root = 'https://api.davveroo.it/api/storefront';
 
-export async function shopRequest(path, { method = 'GET', body, privateAccess = false } = {}) {
+export async function shopRequest(path, { method = 'GET', body, privateAccess = false, image = false } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (privateAccess) {
@@ -18,6 +18,15 @@ export async function shopRequest(path, { method = 'GET', body, privateAccess = 
       redirect: 'error',
       signal: AbortSignal.timeout(12000),
     });
+    if (image) {
+      const contentType = response.headers.get('content-type');
+      if (!response.ok || !/^image\/(webp|png|jpeg)$/.test(contentType ?? '')) {
+        return reply({ error: 'Immagine non disponibile.' }, response.ok ? 502 : response.status);
+      }
+      return new Response(response.body, {
+        headers: { 'Content-Type': contentType, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
+      });
+    }
     return reply(await response.json(), response.status);
   } catch {
     return reply({ error: 'Il servizio del negozio è temporaneamente indisponibile.' }, 502);

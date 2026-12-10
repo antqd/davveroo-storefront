@@ -24,7 +24,7 @@ function page(status,title,content,options={}) {
   return new Response(render(title,content,options.script),{status,headers:{
     'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow',
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
-    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: https:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     ...options.headers
   }});
 }
@@ -49,7 +49,13 @@ const productForm = `<form id="product-form" hidden>
   <label>Prezzo IVA inclusa (€)<input name="price" type="number" step="0.01" min="0.50" max="99999.99" required></label>
   <label>Quantità disponibile<input name="stock" type="number" step="1" min="0" max="999999" required></label>
   <label>Categoria<input name="category" maxlength="100" required></label>
-  <label>URL HTTPS dell’immagine<input name="imageUrl" type="url" maxlength="1024"></label>
+  <div class="wide product-photo">
+    <label>Carica un’immagine<input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" aria-describedby="image-hint"></label>
+    <small id="image-hint">JPEG, PNG o WebP fino a 20 MB. L’immagine viene ridimensionata al salvataggio.</small>
+    <img id="image-preview" alt="Anteprima immagine prodotto" hidden>
+    <label>Oppure usa un URL HTTPS<input name="imageUrl" type="url" maxlength="1024"></label>
+    <label class="check" id="remove-image-control" hidden><input name="removeImage" type="checkbox"> Rimuovi l’immagine attuale</label>
+  </div>
   <label class="wide">Descrizione<textarea name="description" rows="4" maxlength="4000"></textarea></label>
   <label class="check"><input name="active" type="checkbox"> Visibile nel negozio</label>
   <div class="actions"><button type="submit">Salva prodotto</button><button type="button" class="secondary" id="cancel-edit">Annulla</button></div>
@@ -84,7 +90,7 @@ async function adminData(request, url, authenticated) {
   if (request.headers.get('origin') !== url.origin) return reply({ error: 'Richiesta non consentita.' }, 403);
   if (!request.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Formato non valido.' }, 415);
   let input;
-  try { input = JSON.parse(await readBody(request, 18000)); }
+  try { input = JSON.parse(await readBody(request, section === 'catalogo' ? 940000 : 18000)); }
   catch (error) { return reply({ error: 'Dati non validi.' }, error instanceof RangeError ? 413 : 400); }
   if (!input || typeof input !== 'object' || Array.isArray(input)) return reply({ error: 'Dati non validi.' }, 400);
   let path = resources[section];
@@ -115,6 +121,15 @@ export async function handle(request, config = process.env, now = Math.floor(Dat
   const session=match?.slice(COOKIE.length+1) || '';
   const token=/^(\d{10})\.([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(session);
   const authenticated=Boolean(token && +token[1]>now && +token[1]<=now+TTL && equal(token[3],sign(key,host,token[1]+'.'+token[2])));
+  if (url.searchParams.has('immagine')) {
+    if (!authenticated) return reply({ error: 'Accesso riservato.' }, 401);
+    if (request.method !== 'GET') return plain(405, 'Metodo non consentito', { Allow: 'GET' });
+    const key = url.searchParams.get('immagine');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key)) {
+      return reply({ error: 'Immagine non trovata.' }, 404);
+    }
+    return shopRequest('/admin/images/' + key, { privateAccess: true, image: true });
+  }
   if (url.searchParams.has('dati')) return adminData(request, url, authenticated);
   if (request.method==='POST') {
     if (request.headers.get('origin')!==url.origin) return plain(403,'Richiesta non consentita');
