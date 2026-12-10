@@ -1,6 +1,16 @@
 const root = 'https://api.davveroo.it/api/storefront';
+const customerCookieName = '__Host-davveroo-customer';
 
-export async function shopRequest(path, { method = 'GET', body, privateAccess = false, image = false } = {}) {
+export function customerSession(request) {
+  const match = (request.headers.get('cookie') || '').match(/(?:^|;\s*)__Host-davveroo-customer=([0-9a-f]{64})(?=;|$)/);
+  return match?.[1] ?? '';
+}
+
+export function customerCookie(token, lifetime) {
+  return customerCookieName + '=' + token + '; Path=/; Max-Age=' + lifetime + '; Secure; HttpOnly; SameSite=Lax';
+}
+
+export async function shopRequest(path, { method = 'GET', body, privateAccess = false, image = false, session = '', client = '' } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (privateAccess) {
@@ -9,6 +19,9 @@ export async function shopRequest(path, { method = 'GET', body, privateAccess = 
     }
     headers['x-storefront-token'] = process.env.DAVVEROO_SHOP_SERVICE_TOKEN;
   }
+
+  if (session) headers['x-storefront-session'] = session;
+  if (client) headers['x-storefront-client'] = client;
 
   try {
     const response = await fetch(root + path, {
@@ -51,7 +64,15 @@ async function handle(request) {
     if (!request.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Formato non valido.' }, 415);
     try {
       const path = action === 'checkout' ? '/checkout' : '/checkout/cancel';
-      return shopRequest(path, { method: 'POST', body: JSON.parse(await readBody(request, 4096)) });
+      const session = customerSession(request);
+      const response = await shopRequest(path, {
+        method: 'POST',
+        body: JSON.parse(await readBody(request, 4096)),
+        session,
+        privateAccess: Boolean(session),
+      });
+      if (session && response.status === 401) response.headers.set('Set-Cookie', customerCookie('', 0));
+      return response;
     } catch (error) {
       return reply({ error: 'Carrello non valido.' }, error instanceof RangeError ? 413 : 400);
     }

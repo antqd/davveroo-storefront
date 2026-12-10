@@ -25,5 +25,12 @@ esadecimali) e `DAVVEROO_SHOP_SERVICE_TOKEN` (lo stesso segreto del backend
 La sessione amministratore scade dopo quattro ore. Il cambio password invalida
 le sessioni esistenti.
 
+## Area clienti
+
+Da **Area clienti** il cliente può attivare il proprio account tramite email,
+recuperare la password e consultare gli ordini effettuati dopo l’accesso. I dati
+del profilo, le sessioni e i riferimenti agli ordini sono salvati dal backend.
+Il negozio consente anche il checkout come ospite.
+
 Per avviare anche le funzioni API in locale, usa `vercel dev`. Il backend di
 produzione è l’origine configurata in `api/shop.mjs`.

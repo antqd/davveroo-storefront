@@ -1,4 +1,4 @@
-"use strict";
+import { account, refreshAccount, renderAccount } from "./account.js";
 
 const $ = selector => document.querySelector(selector);
 const currency = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
@@ -9,6 +9,7 @@ const esc = value => String(value).replace(/[&<>"']/g, character => ({
 
 const glyphs={search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',bag:'<path d="M5 8h14l2 13H3zM9 10V6a3 3 0 0 1 6 0v4"/>',heart:'<path d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',box:'<path d="m12 3 8 4v10l-8 4-8-4V7zM4 7l8 5 8-5M12 12v9"/>',head:'<path d="M4 15v-3a8 8 0 1 1 16 0v3M4 13h3v6H4zM17 13h3v6h-3z"/>',bolt:'<path d="m13 2-9 12h7l-1 8 10-12h-7z"/>',shield:'<path d="M12 2 4 6v6c0 5 8 10 8 10s8-5 8-10V6zM8 12l3 3 5-6"/>'};
 Object.assign(glyphs, {
+  person: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-13 5h3"/>',
@@ -240,13 +241,16 @@ function checkout() {
       (checkoutBusy ? 'Apertura pagamento…' : 'Prosegui al pagamento') + icon("arrow") + '</button>' +
       '<p class="order-payment-note">' + icon("shield") + 'Indirizzo e pagamento con carta su Stripe</p>'
     : '<p class="order-status-note">' + icon("clock") + 'Gli acquisti online saranno disponibili a breve.</p>';
+  const signIn = !store.checkoutEnabled || !account.ready ? '' : account.customer
+    ? '<p class="order-payment-note">' + icon("person") + '<span>Ordine associato al tuo <a href="#/account">account</a></span></p>'
+    : '<p class="order-payment-note">' + icon("person") + '<span><a href="#/account?ritorno=checkout">Accedi</a> per ritrovare l’ordine nel tuo account.</span></p>';
   return orderLayout(head, message + '<div class="order-layout"><section class="order-panel order-products" aria-labelledby="items-title">' +
     '<div class="order-panel-heading"><h2 id="items-title">Prodotti nel carrello</h2><span>' +
     count + (count === 1 ? ' articolo' : ' articoli') + '</span></div><ul class="order-items">' + lines.map(checkoutItem).join("") +
     '</ul></section><div class="order-side"><section class="order-panel order-totals" aria-labelledby="totals-title">' +
     '<h2 id="totals-title">Totale ordine</h2>' + orderAmounts(items, shipping, items + (shipping ?? 0), shipping === null ? "Totale parziale" : "Totale") + payment +
     (destinations && store.checkoutEnabled ? '<p class="order-shipping-note">' + icon("truck") + '<span>Consegna in ' + esc(destinations) + '</span></p>' : '') +
-    '</section>' + orderHelp() + '</div></div>');
+    signIn + '</section>' + orderHelp() + '</div></div>');
 }
 
 async function startCheckout() {
@@ -270,6 +274,11 @@ async function startCheckout() {
     return;
   } catch (error) {
     checkoutMessage = error.message || "Pagamento non disponibile. Riprova.";
+    if (error.status === 401) {
+      account.customer = null;
+      attempt = null;
+      persist("davveroo-store-checkout", null);
+    }
     if (error.status === 409) {
       attempt = null;
       persist("davveroo-store-checkout", null);
@@ -365,6 +374,11 @@ function orderPage(state) {
 
 function render() {
   const { path, params } = currentRoute();
+  if (path === "/account" || path.startsWith("/account/")) {
+    document.title = "Area clienti — Davveroo";
+    renderAccount(main, path, params, render);
+    return;
+  }
   document.title = path === "/checkout" ? "Riepilogo ordine — Davveroo"
     : path === "/ordine" ? "Il tuo ordine — Davveroo" : "Davveroo — Il tuo nuovo negozio online";
   if (path === "/ordine") {
@@ -429,7 +443,11 @@ async function loadCatalog() {
       toast("Il carrello è stato aggiornato in base alla disponibilità.");
     }
   } catch { store.error = true; }
-  finally { store.loading = false; updateCart(); render(); }
+  finally {
+    store.loading = false;
+    updateCart();
+    if (!currentRoute().path.startsWith("/account")) render();
+  }
 }
 
 document.addEventListener("click", event => {
@@ -481,7 +499,7 @@ window.addEventListener("hashchange", () => {
   const { path } = currentRoute();
   if (path !== "/ordine") { clearTimeout(orderTimer); orderStatus = null; }
   render();
-  if (path === "/checkout" || path === "/ordine") main.focus({ preventScroll: true });
+  if (path === "/checkout" || path === "/ordine" || path.startsWith("/account")) main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 });
 
@@ -509,4 +527,8 @@ async function initialize() {
   updateCart();
   await loadCatalog();
 }
+refreshAccount().then(() => {
+  const { path } = currentRoute();
+  if (path.startsWith("/account") || path === "/checkout") render();
+});
 initialize();
