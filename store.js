@@ -8,11 +8,20 @@ const esc = value => String(value).replace(/[&<>"']/g, character => ({
 })[character]);
 
 const glyphs={search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',bag:'<path d="M5 8h14l2 13H3zM9 10V6a3 3 0 0 1 6 0v4"/>',heart:'<path d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',box:'<path d="m12 3 8 4v10l-8 4-8-4V7zM4 7l8 5 8-5M12 12v9"/>',head:'<path d="M4 15v-3a8 8 0 1 1 16 0v3M4 13h3v6H4zM17 13h3v6h-3z"/>',bolt:'<path d="m13 2-9 12h7l-1 8 10-12h-7z"/>',shield:'<path d="M12 2 4 6v6c0 5 8 10 8 10s8-5 8-10V6zM8 12l3 3 5-6"/>'};
+Object.assign(glyphs, {
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-13 5h3"/>',
+  truck: '<path d="M3 5h12v12H3zm12 4h3l3 4v4h-6"/><path d="M3 17h3m3 0h8"/><circle cx="7.5" cy="17.5" r="2"/><circle cx="18.5" cy="17.5" r="2"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+});
 function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(glyphs[k]||"")+'</svg>'}
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 const main = $("#main");
 const dialog = $("#cart");
-const store = { products: [], byId: new Map(), checkoutEnabled: false, shippingPrice: 0, loading: true };
+const store = { products: [], byId: new Map(), checkoutEnabled: false, shippingPrice: 0, shippingCountries: [], loading: true };
 const cartKey = "davveroo-store-cart";
 const favoriteKey = "davveroo-store-favorites";
 
@@ -34,7 +43,11 @@ let toastTimer;
 let attempt = read("davveroo-store-checkout", null);
 let checkoutBusy = false;
 let orderStatus = null;
-let cancelMessage = "";
+let checkoutMessage = "";
+let orderTimer;
+const paidStatuses = new Set(["paid", "preparing", "shipped"]);
+const regions = new Intl.DisplayNames(["it"], { type: "region" });
+const dateFormat = new Intl.DateTimeFormat("it-IT", { dateStyle: "long", timeZone: "Europe/Rome" });
 
 async function api(action = "", body) {
   const response = await fetch("/api/shop" + action, body === undefined ? {} : {
@@ -150,93 +163,224 @@ function subtotal(lines) {
   return lines.reduce((sum, { product, quantity }) => sum + product.price * quantity, 0);
 }
 
+function currentRoute() {
+  const [path, query] = location.hash.slice(1).split("?");
+  return { path, params: new URLSearchParams(query) };
+}
+
 function changeCart(id, delta) {
   const product = store.byId.get(id);
-  if (!product) return false;
+  if (!product || checkoutBusy) return false;
   const before = cart.get(id) || 0;
-  const after = Math.max(0, Math.min(20, product.stock, before + delta));
+  if (!before && delta > 0 && cart.size >= 30) return false;
+  const after = delta < 0
+    ? Math.max(0, before + delta)
+    : Math.max(before, Math.min(20, product.stock, before + delta));
   if (before === after) return false;
   if (after) cart.set(id, after);
   else cart.delete(id);
   persist(cartKey, Object.fromEntries(cart));
   updateCart();
-  if (location.hash === "#/checkout") render();
+  if (currentRoute().path === "/checkout") render();
   return true;
+}
+
+function checkoutLink() {
+  return '<a class="order-back" href="#/shop">' + icon("back") + 'Continua gli acquisti</a>';
+}
+
+function orderLayout(head, content) {
+  return '<div class="order-page"><div class="wrap order-wrap">' + checkoutLink() + head + content + '</div></div>';
+}
+
+function orderAmounts(products, shipping, total, totalLabel) {
+  return '<dl class="order-amounts"><div><dt>Subtotale prodotti</dt><dd>' + cash(products) +
+    '</dd></div><div><dt>Spedizione standard</dt><dd>' + (shipping === null ? 'Da confermare' : shipping ? cash(shipping) : 'Gratuita') +
+    '</dd></div><div class="order-total"><dt>' + totalLabel + '<small>IVA inclusa</small></dt><dd>' +
+    cash(total) + '</dd></div></dl>';
+}
+
+function checkoutItem({ product, quantity }) {
+  const { id, name, category, price, stock } = product;
+  const label = esc(name);
+  return '<li class="order-item"><a class="order-thumbnail" href="#/product/' + id + '" aria-label="Scheda di ' + label + '">' +
+    tile(product) + '</a><div class="order-item-info"><p>' + esc(category) + '</p><a href="#/product/' + id + '">' +
+    label + '</a><span>' + cash(price) + ' / unità</span></div><div class="order-item-actions">' +
+    '<div class="order-stepper" role="group" aria-label="Quantità di ' + label + '"><button type="button" data-id="' + id +
+    '" data-quantity="-1" aria-label="Diminuisci quantità di ' + label + '" ' + (quantity <= 1 || checkoutBusy ? 'disabled' : '') +
+    '>−</button><span aria-live="polite">' + quantity + '</span><button type="button" data-id="' + id +
+    '" data-quantity="1" aria-label="Aumenta quantità di ' + label + '" ' + (quantity >= Math.min(stock, 20) || checkoutBusy ? 'disabled' : '') +
+    '>+</button></div><button class="order-remove" type="button" data-remove="' + id + '" aria-label="Rimuovi ' + label + '" ' +
+    (checkoutBusy ? 'disabled' : '') + '>' + icon("trash") + '<span>Rimuovi</span></button></div><strong class="order-line-total">' +
+    cash(price * quantity) + '</strong></li>';
+}
+
+function orderHelp() {
+  return '<aside class="order-help">' + icon("head") + '<div><strong>Hai bisogno di aiuto?</strong>' +
+    '<a href="mailto:info@davveroo.it">Scrivici a info@davveroo.it</a></div></aside>';
 }
 
 function checkout() {
   const lines = cartLines();
-  if (!lines.length) return '<div class="wrap checkout"><h1>Il carrello è vuoto</h1><a href="#/shop">Torna al catalogo</a></div>';
-  return '<div class="wrap checkout"><a class="text-link" href="#/shop">← Torna al catalogo</a><h1>Riepilogo ordine</h1>' +
-    '<div class="summary"><ul>' + lines.map(({ product, quantity }) =>
-      '<li>' + quantity + ' × ' + esc(product.name) + ' · ' + cash(product.price * quantity) + '</li>').join("") +
-    '</ul><p>Spedizione: ' + cash(store.shippingPrice) + '</p><strong>Totale IVA inclusa: ' +
-    cash(subtotal(lines) + store.shippingPrice) + '</strong></div>' +
-    (store.checkoutEnabled ? '<button id="pay" class="btn" type="button">Prosegui al pagamento</button>' :
-      '<p>Gli acquisti online saranno disponibili a breve.</p>') + '<p id="checkout-message" role="status">' + esc(cancelMessage) + '</p></div>';
+  const head = '<h1 class="order-title">Riepilogo ordine</h1>';
+  const message = '<p class="order-notice" id="checkout-message" role="status"' + (checkoutMessage ? '' : ' hidden') + '>' +
+    esc(checkoutMessage) + '</p>';
+  if (!lines.length) {
+    return orderLayout(head, message + '<section class="order-state order-panel"><span class="order-state-icon">' +
+      icon("bag") + '</span><h2>Il carrello è vuoto</h2><p>Aggiungi un prodotto per preparare il tuo ordine.</p>' +
+      '<a class="btn" href="#/shop">Esplora il catalogo ' + icon("arrow") + '</a></section>');
+  }
+  const count = lines.reduce((sum, item) => sum + item.quantity, 0);
+  const items = subtotal(lines);
+  const shipping = store.checkoutEnabled ? store.shippingPrice : null;
+  const destinations = Array.isArray(store.shippingCountries)
+    ? store.shippingCountries.map(code => regions.of(code)).join(", ") : "";
+  const payment = store.checkoutEnabled
+    ? '<button id="pay" type="button" class="btn order-pay"' + (checkoutBusy ? ' disabled aria-busy="true"' : '') + '>' +
+      (checkoutBusy ? 'Apertura pagamento…' : 'Prosegui al pagamento') + icon("arrow") + '</button>' +
+      '<p class="order-payment-note">' + icon("shield") + 'Indirizzo e pagamento con carta su Stripe</p>'
+    : '<p class="order-status-note">' + icon("clock") + 'Gli acquisti online saranno disponibili a breve.</p>';
+  return orderLayout(head, message + '<div class="order-layout"><section class="order-panel order-products" aria-labelledby="items-title">' +
+    '<div class="order-panel-heading"><h2 id="items-title">Prodotti nel carrello</h2><span>' +
+    count + (count === 1 ? ' articolo' : ' articoli') + '</span></div><ul class="order-items">' + lines.map(checkoutItem).join("") +
+    '</ul></section><div class="order-side"><section class="order-panel order-totals" aria-labelledby="totals-title">' +
+    '<h2 id="totals-title">Totale ordine</h2>' + orderAmounts(items, shipping, items + (shipping ?? 0), shipping === null ? "Totale parziale" : "Totale") + payment +
+    (destinations && store.checkoutEnabled ? '<p class="order-shipping-note">' + icon("truck") + '<span>Consegna in ' + esc(destinations) + '</span></p>' : '') +
+    '</section>' + orderHelp() + '</div></div>');
 }
 
-async function startCheckout(control) {
+async function startCheckout() {
   if (checkoutBusy) return;
   checkoutBusy = true;
-  control.disabled = true;
+  checkoutMessage = "";
+  render();
   try {
-    const items = cartLines().map(({ product, quantity }) => ({ id: product.id, quantity }));
-    const signature = JSON.stringify(items);
+    const lines = cartLines();
+    const items = lines.map(({ product, quantity }) => ({ id: product.id, quantity }));
+    const quote = { shippingPrice: store.shippingPrice, prices: lines.map(({ product }) => product.price) };
+    const signature = JSON.stringify({ items, quote });
     if (!attempt || attempt.signature !== signature) {
       attempt = { id: crypto.randomUUID(), signature, items };
       persist("davveroo-store-checkout", attempt);
     }
-    const result = await api("?action=checkout", { id: attempt.id, items });
+    const result = await api("?action=checkout", { id: attempt.id, items, quote });
     const target = new URL(result.url);
     if (target.origin !== "https://checkout.stripe.com") throw new Error("Indirizzo di pagamento non valido.");
     location.assign(target.href);
+    return;
   } catch (error) {
+    checkoutMessage = error.message || "Pagamento non disponibile. Riprova.";
     if (error.status === 409) {
       attempt = null;
       persist("davveroo-store-checkout", null);
       await loadCatalog();
     }
-    const message = $("#checkout-message");
-    if (message) message.textContent = error.message || "Pagamento non disponibile. Riprova.";
-  } finally {
-    checkoutBusy = false;
-    control.disabled = false;
+  }
+  checkoutBusy = false;
+  render();
+  $("#checkout-message")?.scrollIntoView({ block: "nearest" });
+}
+
+function clearPurchasedItems(reference) {
+  if (!reference || attempt?.id !== reference) return;
+  for (const { id, quantity } of attempt.items) {
+    const remaining = (cart.get(id) || 0) - quantity;
+    if (remaining > 0) cart.set(id, remaining);
+    else cart.delete(id);
+  }
+  attempt = null;
+  persist("davveroo-store-checkout", null);
+  persist(cartKey, Object.fromEntries(cart));
+  updateCart();
+}
+
+async function checkOrder(state) {
+  if (state.loading) return;
+  state.loading = true;
+  state.error = false;
+  render();
+  try {
+    const result = await api("?action=status&session=" + encodeURIComponent(state.session));
+    state.order = result;
+    if (paidStatuses.has(result.status)) clearPurchasedItems(result.reference);
+    if (result.status === "pending" && state.retries < 4 && state === orderStatus) {
+      state.retries++;
+      orderTimer = setTimeout(() => {
+        if (state === orderStatus && currentRoute().path === "/ordine") checkOrder(state);
+      }, 3500);
+    }
+  } catch (error) { state.error = error.status === 404 ? "missing" : "unavailable"; }
+  finally {
+    state.loading = false;
+    if (state === orderStatus && currentRoute().path === "/ordine") render();
   }
 }
 
-async function checkOrder(session) {
-  const status = await api("?action=status&session=" + encodeURIComponent(session));
-  if (["paid", "preparing", "shipped"].includes(status.status)) {
-    if (attempt?.items) {
-      for (const { id, quantity } of attempt.items) {
-        const remaining = (cart.get(id) || 0) - quantity;
-        if (remaining > 0) cart.set(id, remaining);
-        else cart.delete(id);
-      }
-    }
-    attempt = null;
-    persist("davveroo-store-checkout", null);
-    persist(cartKey, Object.fromEntries(cart));
-    updateCart();
-    return "Pagamento confermato. Grazie per il tuo ordine.";
+function confirmedOrder(order) {
+  const statusText = {
+    paid: ["Ordine confermato", "Il pagamento è stato ricevuto."],
+    preparing: ["Ordine in preparazione", "Stiamo preparando gli articoli per la spedizione."],
+    shipped: ["Ordine spedito", "Gli articoli hanno lasciato il magazzino."],
+  }[order.status];
+  const head = '<div class="order-confirm-head"><span class="order-state-icon is-confirmed">' + icon("check") +
+    '</span><div><h1 class="order-title">' + statusText[0] + '</h1><p>' + statusText[1] + '</p></div></div>';
+  if (!order.reference || !Array.isArray(order.items)) return orderLayout(head, orderHelp());
+  const reference = '<dl class="order-reference"><div><dt>Numero ordine</dt><dd><code>' + esc(order.reference) +
+    '</code></dd></div><div><dt>Data ordine</dt><dd>' + dateFormat.format(new Date(order.createdAt)) + '</dd></div>' +
+    (order.tracking ? '<div><dt>Codice di tracciamento</dt><dd><code>' + esc(order.tracking) + '</code></dd></div>' : '') + '</dl>';
+  const items = order.items.map(item => '<li class="receipt-item"><span>' + esc(item.name) +
+    '<small>' + item.quantity + ' × ' + cash(item.price) + '</small></span><strong>' +
+    cash(item.quantity * item.price) + '</strong></li>').join("");
+  return orderLayout(head, '<div class="order-layout"><section class="order-panel order-products"><div class="order-panel-heading">' +
+    '<h2>Dettagli ordine</h2></div>' + reference + '<ul class="order-items">' + items + '</ul></section><div class="order-side">' +
+    '<section class="order-panel order-totals"><h2>Riepilogo pagamento</h2>' +
+    orderAmounts(order.amount - order.shippingPrice, order.shippingPrice, order.amount, "Totale pagato") + '</section>' +
+    orderHelp() + '</div></div>');
+}
+
+function orderPage(state) {
+  if (paidStatuses.has(state.order?.status)) return confirmedOrder(state.order);
+  let title = "Pagamento in verifica";
+  let detail = "La pagina si aggiorna automaticamente mentre verifichiamo il tuo pagamento.";
+  let action = '<button class="btn outline" type="button" id="refresh-order">Aggiorna stato</button>';
+  if (!state.session || state.error === "missing") {
+    title = "Ordine non trovato";
+    detail = "Controlla di aver aperto il link di conferma corretto.";
+    action = "";
+  } else if (state.order?.status === "expired") {
+    title = "Sessione di pagamento scaduta";
+    detail = "Puoi riaprire il carrello e avviare un nuovo pagamento.";
+    action = '<a class="btn" href="#/checkout">Torna al carrello ' + icon("arrow") + '</a>';
+  } else if (state.error) {
+    title = "Stato non disponibile";
+    detail = "Riprova tra poco o contatta l’assistenza.";
+  } else if (state.retries >= 4) {
+    detail = "La conferma sta richiedendo più tempo. Puoi controllare di nuovo lo stato qui.";
   }
-  if (status.status === "expired") return "La sessione di pagamento è scaduta.";
-  return "Pagamento in verifica. Ricarica questa pagina tra qualche secondo.";
+  if (state.loading) action = '<p class="order-loading" role="status">Verifica in corso…</p>';
+  return orderLayout('<h1 class="order-title">' + title + '</h1>',
+    '<div class="order-layout"><section class="order-panel order-state"><span class="order-state-icon">' + icon("clock") +
+    '</span><p>' + detail + '</p>' + action + '</section>' + orderHelp() + '</div>');
 }
 
 function render() {
-  const [path, query] = location.hash.slice(1).split("?");
-  const params = new URLSearchParams(query);
+  const { path, params } = currentRoute();
+  document.title = path === "/checkout" ? "Riepilogo ordine — Davveroo"
+    : path === "/ordine" ? "Il tuo ordine — Davveroo" : "Davveroo — Il tuo nuovo negozio online";
   if (path === "/ordine") {
     const session = params.get("session");
     if (orderStatus?.session !== session) {
-      orderStatus = { session, message: "Verifica dell’ordine in corso…" };
-      const current = orderStatus;
-      checkOrder(session).then(message => { current.message = message; render(); })
-        .catch(() => { current.message = "Impossibile verificare l’ordine. Riprova o contatta l’assistenza."; render(); });
+      clearTimeout(orderTimer);
+      orderStatus = { session, retries: 0, loading: false };
+      const state = orderStatus;
+      if (session) queueMicrotask(() => { if (state === orderStatus) checkOrder(state); });
     }
-    main.innerHTML = pageHead("Il tuo ordine", orderStatus.message);
+    main.innerHTML = orderPage(orderStatus);
+    $("#refresh-order")?.addEventListener("click", () => {
+      clearTimeout(orderTimer);
+      orderStatus.retries = 0;
+      checkOrder(orderStatus);
+    });
     return;
   }
   if (store.loading) { main.innerHTML = pageHead("Caricamento catalogo…"); return; }
@@ -261,7 +405,7 @@ function render() {
     params.set("sort", event.target.value);
     location.hash = "/shop?" + params;
   });
-  $("#pay")?.addEventListener("click", event => startCheckout(event.currentTarget));
+  $("#pay")?.addEventListener("click", startCheckout);
 }
 
 async function loadCatalog() {
@@ -289,16 +433,24 @@ async function loadCatalog() {
 }
 
 document.addEventListener("click", event => {
-  const control = event.target.closest("[data-add],[data-quantity],[data-favorite],[data-dismiss]");
+  const control = event.target.closest("[data-add],[data-quantity],[data-remove],[data-favorite],[data-dismiss]");
   if (!control) return;
-  const { add, quantity, id, favorite } = control.dataset;
+  const { add, quantity, id, remove, favorite } = control.dataset;
   if (add) {
-    toast(changeCart(Number(add), 1) ? "Prodotto aggiunto al carrello" : "Quantità massima disponibile raggiunta");
+    const added = changeCart(Number(add), 1);
+    toast(added ? "Prodotto aggiunto al carrello" : "Il carrello ha raggiunto il limite per questo acquisto");
     if (!dialog.open) dialog.showModal();
   }
   if (quantity) {
+    const scope = dialog.contains(control) ? dialog : main;
     changeCart(Number(id), Number(quantity));
-    document.querySelector('[data-id="' + id + '"][data-quantity="' + quantity + '"]:not(:disabled)')?.focus();
+    const controls = [...scope.querySelectorAll('[data-id="' + id + '"][data-quantity]:not(:disabled)')];
+    (controls.find(item => item.dataset.quantity === quantity) ?? controls[0] ?? scope.querySelector("a"))?.focus();
+  }
+  if (remove) {
+    changeCart(Number(remove), -(cart.get(Number(remove)) || 0));
+    (main.querySelector(".order-remove") ?? main.querySelector(".order-back"))?.focus();
+    toast("Prodotto rimosso dal carrello");
   }
   if (favorite) {
     const productId = Number(favorite);
@@ -326,8 +478,18 @@ $("#open-menu").onclick = () => {
 window.addEventListener("hashchange", () => {
   menu.hidden = true;
   $("#open-menu").setAttribute("aria-expanded", "false");
+  const { path } = currentRoute();
+  if (path !== "/ordine") { clearTimeout(orderTimer); orderStatus = null; }
   render();
+  if (path === "/checkout" || path === "/ordine") main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+});
+
+window.addEventListener("pageshow", event => {
+  if (event.persisted && currentRoute().path === "/checkout") {
+    checkoutBusy = false;
+    loadCatalog();
+  }
 });
 
 async function initialize() {
@@ -339,10 +501,10 @@ async function initialize() {
       if (result.status === "expired") {
         attempt = null;
         persist("davveroo-store-checkout", null);
-        cancelMessage = "Pagamento annullato. Puoi riprovare.";
+        checkoutMessage = "Pagamento annullato. I prodotti sono ancora nel carrello.";
       }
       history.replaceState(null, "", "#/checkout");
-    } catch { cancelMessage = "Riprova tra poco o contatta l’assistenza."; }
+    } catch { checkoutMessage = "Impossibile aggiornare la sessione. Riprova tra poco o contatta l’assistenza."; }
   }
   updateCart();
   await loadCatalog();
