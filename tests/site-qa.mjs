@@ -22,8 +22,10 @@ require('./src/lib/mailer').sendMail = async (message) => {
   emails.push(message);
 };
 const service = require('./src/modules/storefront/service');
+const { requireBusinessAuth } = require('./src/lib/auth');
 const storefront = require('./src/modules/storefront').router;
 const passwordRoutes = require('./src/routes/businessPasswordRoutes');
+const tokenRoutes = require('./src/routes/businessTokenRoutes');
 export const adminPassword = randomUUID();
 const salt = randomBytes(32);
 process.env.DAVVEROO_ADMIN_PASSWORD_HASH =
@@ -150,6 +152,12 @@ export async function setup() {
   const app = express();
   app.use('/upstream', express.json({ limit: '1mb' }));
   app.use('/upstream/api', passwordRoutes);
+  app.use('/upstream/api', tokenRoutes);
+  app.get('/upstream/api/portal/me', requireBusinessAuth, async (req, res) => {
+    const business = await prisma.businesses.findUnique({ where: { id: req.businessId } });
+    if (!business) return res.sendStatus(404);
+    res.json({ ok: true, business, email: business.contact_email });
+  });
   app.use('/upstream' + storefront.mount, storefront.router);
   app.use('/api/storefront/images', (req, res) => res.redirect('/upstream/api/storefront/images' + req.url));
   for (const handler of ['shop', 'account', 'seller', 'admin']) {

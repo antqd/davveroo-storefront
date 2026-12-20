@@ -24,7 +24,7 @@ function loginView() {
     <p>Accedi con le credenziali della tua attività DavverooPay per pubblicare annunci.</p>
     <form method="post" class="seller-form" data-action="login">
       <label>Email dell’attività<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
+      <label>Password o token DavverooPay<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
       <label>ID attività (se la stessa email è usata da più attività)<input name="businessId" inputmode="numeric" pattern="[1-9][0-9]{0,9}"></label>
       <button class="btn" type="submit">Accedi</button>
     </form>
@@ -33,17 +33,27 @@ function loginView() {
   </section>`;
 }
 
-function listingsView({ business, products }) {
+function sellerHeader(business) {
+  return `<div class="account-profile-head"><div><h1>I tuoi annunci</h1><p class="account-email">${escape(business.name)}</p></div>
+    <form method="post" data-action="logout"><button type="submit" class="btn outline">Esci</button></form></div>
+    <p class="account-feedback" data-seller-feedback role="status"></p>`;
+}
+
+function listingsView({ business, products, listingsUnavailable }) {
+  if (listingsUnavailable) {
+    return sellerHeader(business) + `<section class="account-panel">
+      <h2>Accesso effettuato con DavverooPay</h2>
+      <p role="status">La gestione degli annunci è temporaneamente indisponibile. Riprova tra poco.</p>
+      <button class="btn" type="button" id="retry-seller">Riprova</button>
+    </section>`;
+  }
   const rows = products.map(product => `<li><div><strong>${escape(product.name)}</strong>
     <p>${currency.format(product.price / 100)} · ${product.active ? 'Pubblicato' : 'Bozza'}${product.stock ? '' : ' · Non disponibile'}</p></div>
     <div class="product-actions">
       ${product.active ? '<a class="btn outline" href="#/product/' + product.id + '">Vedi annuncio</a>' : ''}
       <button class="btn outline" type="button" data-edit="${product.id}">Modifica</button>
     </div></li>`).join('');
-  return `<div class="account-profile-head"><div><h1>I tuoi annunci</h1><p class="account-email">${escape(business.name)}</p></div>
-    <form method="post" data-action="logout"><button type="submit" class="btn outline">Esci</button></form></div>
-    <p class="account-feedback" data-seller-feedback role="status"></p>
-    <div class="account-grid">
+  return sellerHeader(business) + `<div class="account-grid">
       <section class="account-panel" id="listing-editor">
         <h2 id="listing-title">Nuovo annuncio</h2>
         <form method="post" class="seller-form" data-action="save">
@@ -200,7 +210,9 @@ export async function renderSeller(main, reloadCatalog) {
       feedback(content, notice);
       window.scrollTo(0, 0);
     }
-    if (dashboard) bindEditor(content, dashboard, show, reloadCatalog);
+    if (dashboard?.listingsUnavailable) {
+      content.querySelector('#retry-seller').addEventListener('click', () => renderSeller(main, reloadCatalog));
+    } else if (dashboard) bindEditor(content, dashboard, show, reloadCatalog);
     const auth = content.querySelector('[data-action="login"], [data-action="logout"]');
     auth.addEventListener('submit', async event => {
       event.preventDefault();

@@ -6,8 +6,9 @@ concordano direttamente con il venditore.
 
 ## Pubblicare un annuncio
 
-1. Apri **Pubblica annuncio** e accedi con email e password della tua attività
-   DavverooPay. Se l’email è condivisa da più attività, inserisci anche l’ID attività.
+1. Apri **Pubblica annuncio** e inserisci l’email dell’attività e la password
+   o il token che usi su DavverooPay. Se l’email è condivisa da più attività,
+   inserisci anche l’ID attività.
 2. Inserisci titolo, descrizione, categoria, prezzo richiesto ed email pubblica
    per i contatti. Puoi caricare una foto JPEG, PNG o WebP fino a 20 MB.
 3. Salva con **Visibile negli annunci** per pubblicare. Da **Modifica** puoi
@@ -50,13 +51,18 @@ Il frontend e le API proxy sono distribuiti su Vercel. Il backend Express e
 MySQL si trovano nel progetto privato `davveroo-backend` su `api.davveroo.it`.
 Il rilascio del backend comprende l’accesso con le credenziali DavverooPay e
 la migrazione `20261219160000_storefront_marketplace`.
-Esegui `npx prisma migrate deploy` e `npx prisma generate` nel progetto backend,
-quindi riavvia l’API con il suo processo di rilascio. Distribuisci lo storefront dopo
-l’aggiornamento dell’API.
+Prima del rilascio controlla le migrazioni pendenti e confrontale con lo schema
+presente sul server. L’aggiornamento degli annunci aggiunge il collegamento
+all’attività, l’email pubblica e disattiva il checkout. Dopo la migrazione,
+rigenera il client Prisma e riavvia l’API con il suo processo di rilascio.
+Se il servizio annunci è indisponibile, il sito può ancora mostrare il nome
+dell’attività verificata da DavverooPay e consente di riprovare o uscire.
 
 Il proxy usa la variabile Vercel `DAVVEROO_SHOP_SERVICE_TOKEN`, con lo stesso
 valore di `STOREFRONT_ADMIN_TOKEN` nel backend. Le credenziali venditore vengono
-verificate dall’endpoint DavverooPay `/api/business/password/login`. Per
+verificate dagli endpoint DavverooPay `/api/business/password/login` e
+`/api/business/token/login`. Per i token viene controllata la corrispondenza
+con l’email registrata dell’attività o del titolare. Per
 l’amministrazione servono anche `DAVVEROO_ADMIN_PASSWORD_HASH` e
 `DAVVEROO_ADMIN_SESSION_KEY`. Configura queste variabili come Sensitive.
 Il valore di `DAVVEROO_ADMIN_PASSWORD_HASH` contiene sale e hash esadecimali

@@ -14,8 +14,37 @@ export function shopRequest(path, options) {
   return backendRequest('/api/storefront' + path, options);
 }
 
-export function sellerLogin(body) {
-  return backendRequest('/api/business/password/login', { method: 'POST', body });
+export function businessProfile(bearer) {
+  return backendRequest('/api/portal/me', { bearer });
+}
+
+export async function sellerLogin({ email, password, businessId }) {
+  const address = email.trim().toLowerCase();
+  const invalid = () => reply({ error: 'Credenziali non valide.' }, 401);
+  if (!address || !password.trim()) return invalid();
+
+  // DavverooPay passwords have a minimum of 12 characters. Older access
+  // codes can be shorter and use the business token endpoint.
+  if (Array.from(password).length >= 12 && Buffer.byteLength(password) <= 72) {
+    const login = await backendRequest('/api/business/password/login', {
+      method: 'POST', body: { email: address, password, businessId },
+    });
+    if (login.status !== 401) return login;
+  }
+
+  const login = await backendRequest('/api/business/token/login', {
+    method: 'POST', body: { token: password.trim() },
+  });
+  if (!login.ok) return login;
+  const result = await login.json();
+  // The token API can echo a caller-supplied email. Only use addresses
+  // registered on the business or its owner's account.
+  if (!result?.ok || !Number.isSafeInteger(result.business_id) || result.business_id <= 0 ||
+      (businessId && Number(businessId) !== result.business_id)) return invalid();
+  const matches = [result.business_email, result.owner_email].some(value =>
+    typeof value === 'string' && value.trim().toLowerCase() === address);
+  if (!matches) return invalid();
+  return reply({ token: result.token });
 }
 
 async function backendRequest(path, { method = 'GET', body, privateAccess = false, image = false, session = '', client = '', bearer = '' } = {}) {

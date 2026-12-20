@@ -50,7 +50,9 @@ await site.run({
     assert.ok(offer.searchParams.get('body').includes('€'));
     assert.equal(email.searchParams.has('body'), false);
     assert.ok((await page.locator('.seller-contact').innerText()).includes('pagamento direttamente'));
-    assert.equal(await page.locator('main img').evaluate((img) => img.naturalWidth), 16);
+    const image = page.locator('main img');
+    await image.evaluate(img => img.decode());
+    assert.equal(await image.evaluate(img => img.naturalWidth), 16);
   },
   'Preferiti persistenti, rimozione e stato vuoto': async () => {
     await page.locator('main [data-favorite]').click();

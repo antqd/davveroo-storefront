@@ -16,12 +16,14 @@ const env = {
   PRISMA_HIDE_UPDATE_MESSAGE: 'true',
   CHECKPOINT_DISABLE: '1',
 };
-const prisma = (...args) =>
-  execFileSync(
+function prismaWithSchema(schema, ...args) {
+  return execFileSync(
     process.execPath,
-    [path.resolve('node_modules/prisma/build/index.js'), ...args, '--schema', 'prisma/schema.prisma'],
+    [path.resolve('node_modules/prisma/build/index.js'), ...args, '--schema', schema],
     { cwd: root, env, encoding: 'utf8', timeout: 45000 },
   );
+}
+const prisma = (...args) => prismaWithSchema('prisma/schema.prisma', ...args);
 const checks = [];
 const check = (condition, label) => {
   assert.ok(condition, label);
@@ -68,9 +70,14 @@ try {
     );
   const before = await related();
   const version = process.env.TEST_MIGRATION;
-  await cp(path.join(root, 'pending'), path.join(root, 'prisma/migrations', version), { recursive: true });
-  const result = prisma('migrate', 'deploy');
+  const history = () => query('SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name');
+  const existingMigrations = await history();
+  await cp(path.join(root, 'prisma/schema.prisma'), path.join(root, 'release/schema.prisma'));
+  await cp(path.join(root, 'pending'), path.join(root, 'release/migrations', version), { recursive: true });
+  const result = prismaWithSchema('release/schema.prisma', 'migrate', 'deploy');
   check(result.includes(version), 'Applicazione migrazione con dati precedenti');
+  assert.deepEqual(await history(), [...existingMigrations, { migration_name: version }]);
+  check(result.includes('1 migration found'), 'Rilascio della sola migrazione annunci');
   assert.deepEqual(await query(existing), products);
   check(
     (
@@ -104,6 +111,7 @@ try {
     (await query('SELECT COUNT(*) AS c FROM storefront_products WHERE sellerBusinessId=1'))[0].c === 1,
     'Vincolo tra annuncio e attività esistente',
   );
+  await cp(path.join(root, 'pending'), path.join(root, 'prisma/migrations', version), { recursive: true });
   const again = prisma('migrate', 'deploy');
   check(again.includes('No pending migrations'), 'Seconda esecuzione senza migrazioni pendenti');
   console.log('Checked', checks.length, 'Passed', checks.length, 'Failed', 0);

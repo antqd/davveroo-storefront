@@ -64,7 +64,8 @@ function authView(path, params) {
     '<form method="post" data-account-action="login">' + emailField + passwordField() +
     '<button class="btn" type="submit">Accedi</button></form><div class="account-links">' +
     '<a class="account-text-link" href="#/account/recupero">Password dimenticata?</a>' +
-    '<a class="account-text-link" href="#/account/registrazione">Crea un account</a></div>';
+    '<a class="account-text-link" href="#/account/registrazione">Crea un account</a></div>' +
+    '<a class="account-text-link" href="#/vendi">Hai un’attività? Accedi con DavverooPay</a>';
 }
 
 function orderCard(order) {

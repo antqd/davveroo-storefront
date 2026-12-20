@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -23,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const tests = fileURLToPath(new URL('.', import.meta.url));
 const backend = path.resolve(process.argv[2] || path.join(tests, '../../backend'));
 const migration = '20261219160000_storefront_marketplace';
-const suites = ['navigation', 'api', 'browsing', 'seller', 'accounts', 'resilience', 'keyboard', 'migration'];
+const suites = ['davveroopay', 'navigation', 'api', 'browsing', 'seller', 'accounts', 'resilience', 'keyboard', 'migration'];
 const mysql = createRequire(path.join(backend, 'package.json'))('mysql2/promise');
 createRequire(import.meta.url).resolve('playwright');
 
@@ -67,6 +68,7 @@ function prepareBackend() {
     'prisma/schema.prisma',
     'src/modules/storefront',
     'src/routes/businessPasswordRoutes.js',
+    'src/routes/businessTokenRoutes.js',
     ...['auth', 'giftcardLinks', 'mailer', 'publicMailSafety', 'security', 'stripe'].map(
       (name) => 'src/lib/' + name + '.js',
     ),
@@ -74,6 +76,8 @@ function prepareBackend() {
       .filter((name) => name.includes('storefront'))
       .map((name) => 'prisma/migrations/' + name),
   ];
+  const guard = 'src/lib/businessTokenChangeGuard.js';
+  if (existsSync(path.join(backend, guard))) sources.push(guard);
   for (const source of sources) cpSync(path.join(backend, source), local(source), { recursive: true });
   if (!existsSync(local('prisma/migrations', migration))) {
     const patch = path.join(tests, '../backend/marketplace.patch');
@@ -96,6 +100,10 @@ function prepareBackend() {
     'const { PrismaClient } = require("../../generated/client");\nmodule.exports = new PrismaClient();\n',
   );
   symlinkSync(path.join(backend, 'node_modules'), local('node_modules'), 'dir');
+  // The token route imports @prisma/client directly. Always use the client
+  // generated in the test directory, even when the host still runs the old API.
+  mkdirSync(local('src/node_modules/@prisma'), { recursive: true });
+  symlinkSync(local('generated/client'), local('src/node_modules/@prisma/client'), 'dir');
 }
 
 async function waitForMySQL(server) {
