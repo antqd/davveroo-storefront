@@ -68,7 +68,7 @@ function categoryId(product, tree) {
 }
 
 function searchable(product, path, entries) {
-  const own = [product.name, product.category, product.description, product.sku, ...path.map(item => item.name)];
+  const own = [product.name, product.category, product.description, product.seller?.name, product.sku, ...path.map(item => item.name)];
   const additions = entries.flatMap(entry => [...entry.facets.values()].flatMap(({ name, values }) => [name, ...values.values()]));
   return catalogSearchKey([...own, ...additions, ...(product.variants ?? []).map(variant => variant.sku)].join(' '));
 }

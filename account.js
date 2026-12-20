@@ -40,8 +40,6 @@ const confirmField = '<label>Conferma password<input type="password" name="confi
 const nameField = value => '<label>Nome<input name="name" autocomplete="name" maxlength="120" value="' + escape(value ?? '') + '" required></label>';
 
 function authView(path, params) {
-  const checkout = params.get('ritorno') === 'checkout';
-  const suffix = checkout ? '?ritorno=checkout' : '';
   const token = params.get('token') || '';
   if (path === '/account/attiva' || path === '/account/reimposta') {
     const activate = path === '/account/attiva';
@@ -60,13 +58,13 @@ function authView(path, params) {
     return '<h1>' + (register ? 'Crea un account' : 'Recupera la password') + '</h1><p>' +
       (register ? 'Verifica il tuo indirizzo email per creare l’account.' : 'Inserisci l’indirizzo email del tuo account.') + '</p>' +
       '<form method="post" data-account-action="' + (register ? 'register' : 'forgot') + '">' + emailField +
-      '<button class="btn" type="submit">Invia link</button></form><a class="account-text-link" href="#/account' + suffix + '">Torna all’accesso</a>';
+      '<button class="btn" type="submit">Invia link</button></form><a class="account-text-link" href="#/account">Torna all’accesso</a>';
   }
-  return '<h1>Accedi al tuo account</h1><p>Consulta gli ordini e gestisci il tuo profilo.</p>' +
+  return '<h1>Accedi al tuo account</h1><p>Gestisci il profilo e consulta gli ordini precedenti.</p>' +
     '<form method="post" data-account-action="login">' + emailField + passwordField() +
     '<button class="btn" type="submit">Accedi</button></form><div class="account-links">' +
-    '<a class="account-text-link" href="#/account/recupero' + suffix + '">Password dimenticata?</a>' +
-    '<a class="account-text-link" href="#/account/registrazione' + suffix + '">Crea un account</a></div>';
+    '<a class="account-text-link" href="#/account/recupero">Password dimenticata?</a>' +
+    '<a class="account-text-link" href="#/account/registrazione">Crea un account</a></div>';
 }
 
 function orderCard(order) {
@@ -96,7 +94,7 @@ function profileView(page, state) {
     '<p class="account-feedback" data-account-feedback role="status"></p><div class="account-grid">' +
     '<section class="account-panel"><h2>Profilo</h2><p class="account-email">' + escape(customer.email) + '</p>' +
     '<form method="post" data-account-action="profile">' + nameField(customer.name) + '<button class="btn" type="submit">Salva profilo</button></form></section>' +
-    '<section class="account-panel"><h2>I miei ordini</h2>' + orders +
+    '<section class="account-panel"><h2>Ordini precedenti</h2>' + orders +
     '<div class="account-pages">' + previous + next + '</div></section></div></div>';
 }
 
@@ -141,8 +139,7 @@ async function submit(event, main, params, render) {
       profile = undefined;
       await refreshAccount();
       if (!account.customer) throw new Error('Impossibile accedere. Riprova.');
-      if (params.get('ritorno') === 'checkout') location.hash = '/checkout';
-      else if (location.hash.split('?')[0] !== '#/account') location.hash = '/account';
+      if (location.hash.split('?')[0] !== '#/account') location.hash = '/account';
       else render();
     } else if (action === 'logout') {
       profile = undefined;
@@ -176,7 +173,7 @@ export function renderAccount(main, path, params, render) {
     content = '<section class="account-panel account-auth">' + authView(path, params) +
       '<p class="account-feedback" data-account-feedback role="status"></p></section>';
   }
-  main.innerHTML = '<div class="account-area"><div class="wrap account-wrap"><a class="order-back" href="#/shop">← Torna al negozio</a>' + content + '</div></div>';
+  main.innerHTML = '<div class="account-area"><div class="wrap account-wrap"><a class="order-back" href="#/shop">← Torna agli annunci</a>' + content + '</div></div>';
   if (notice && path === '/account') {
     feedback(main, notice);
     notice = '';

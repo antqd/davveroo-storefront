@@ -1,4 +1,5 @@
-import { account, refreshAccount, renderAccount } from "./account.js";
+import { refreshAccount, renderAccount } from "./account.js";
+import { renderSeller } from "./seller.js";
 import { catalogView, offers, shownPrice, variantLabel } from "./shop-filters.js";
 
 const $ = selector => document.querySelector(selector);
@@ -8,23 +9,23 @@ const esc = value => String(value).replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
 
-const glyphs={search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',bag:'<path d="M5 8h14l2 13H3zM9 10V6a3 3 0 0 1 6 0v4"/>',heart:'<path d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',box:'<path d="m12 3 8 4v10l-8 4-8-4V7zM4 7l8 5 8-5M12 12v9"/>',head:'<path d="M4 15v-3a8 8 0 1 1 16 0v3M4 13h3v6H4zM17 13h3v6h-3z"/>',bolt:'<path d="m13 2-9 12h7l-1 8 10-12h-7z"/>',shield:'<path d="M12 2 4 6v6c0 5 8 10 8 10s8-5 8-10V6zM8 12l3 3 5-6"/>'};
-Object.assign(glyphs, {
-  person: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+const glyphs = {
+  search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+  heart: '<path d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  box: '<path d="m12 3 8 4v10l-8 4-8-4V7zM4 7l8 5 8-5M12 12v9"/>',
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
-  card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-13 5h3"/>',
-  truck: '<path d="M3 5h12v12H3zm12 4h3l3 4v4h-6"/><path d="M3 17h3m3 0h8"/><circle cx="7.5" cy="17.5" r="2"/><circle cx="18.5" cy="17.5" r="2"/>',
+  head: '<path d="M4 15v-3a8 8 0 1 1 16 0v3M4 13h3v6H4zM17 13h3v6h-3z"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
-});
+  person: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+};
 function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(glyphs[k]||"")+'</svg>'}
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 const main = $("#main");
-const dialog = $("#cart");
-const store = { products: [], categories: [], byId: new Map(), checkoutEnabled: false, shippingPrice: 0, shippingCountries: [], loading: true };
-const cartKey = "davveroo-store-cart";
+const store = { products: [], categories: [], byId: new Map(), loading: true };
 const favoriteKey = "davveroo-store-favorites";
 
 function read(key, fallback) {
@@ -36,41 +37,13 @@ function persist(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
 }
 
-const savedCart = read(cartKey, {});
-const cartKeyPattern = /^[1-9]\d*(?::[1-9]\d*)?$/;
-const cart = new Map(Object.entries(savedCart).filter(([id, quantity]) =>
-  cartKeyPattern.test(id) && Number.isInteger(quantity) && quantity > 0 && quantity <= 20));
 const savedFavorites = read(favoriteKey, []);
 const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites.filter(Number.isInteger) : []);
-let toastTimer;
-let attempt = read("davveroo-store-checkout", null);
-let checkoutBusy = false;
-let orderStatus = null;
-let checkoutMessage = "";
 let filtersOpen = false;
+let orderStatus;
 let orderTimer;
 const paidStatuses = new Set(["paid", "preparing", "shipped"]);
-const regions = new Intl.DisplayNames(["it"], { type: "region" });
 const dateFormat = new Intl.DateTimeFormat("it-IT", { dateStyle: "long", timeZone: "Europe/Rome" });
-
-async function api(action = "", body) {
-  const response = await fetch("/api/shop" + action, body === undefined ? {} : {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
-  return result;
-}
-
-function toast(message) {
-  const status = $("#toast");
-  status.textContent = message;
-  status.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { status.hidden = true; }, 2500);
-}
 
 function tile(product) {
   const image = product.imageUrl ? '<img src="' + esc(product.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
@@ -81,21 +54,15 @@ function tile(product) {
 function productCard(product, matching) {
   const { id, name, category, brand } = product;
   const variants = matching ?? offers(product);
-  const available = variants.some(variant => variant.stock > 0);
   const price = shownPrice(product, variants);
   const matchingChoice = matching?.length === 1 && matching[0].id ? "?variant=" + matching[0].id : "";
   const productUrl = "#/product/" + id + matchingChoice;
-  const control = product.isDemo
-    ? '<a class="btn outline" href="' + productUrl + '">Vedi scheda</a>'
-    : product.usesVariants
-    ? '<a class="btn outline" href="' + productUrl + '">Vedi varianti</a>'
-    : '<button type="button" class="btn outline" data-add="' + id + '" ' + (available ? '' : 'disabled') + '>' +
-      (available ? 'Aggiungi' : 'Esaurito') + '</button>';
+  const control = '<a class="btn outline" href="' + productUrl + '">Vedi annuncio</a>';
   return '<article class="card"><a href="' + productUrl + '" aria-label="Dettagli: ' + esc(name) + '">' + tile(product) + '</a>' +
     (product.isDemo ? '<span class="demo-badge">Demo</span>' : '') +
     '<button type="button" class="icon favorite" data-favorite="' + id + '" aria-label="Preferiti: ' + esc(name) +
     '" aria-pressed="' + favorites.has(id) + '">' + icon("heart") + '</button><div class="card-body"><div class="eyebrow">' +
-    esc([brand, category].filter(Boolean).join(" · ")) + '</div><a href="' + productUrl + '">' +
+    esc([brand, category, product.seller?.name].filter(Boolean).join(" · ")) + '</div><a href="' + productUrl + '">' +
     esc(name) + '</a><div class="card-price"><span>' + (price.range ? 'Da ' : '') + cash(price.value) +
     '</span>' + control + '</div></div></article>';
 }
@@ -113,9 +80,9 @@ function home() {
   const featured = [...store.products.filter(product => !product.isDemo), ...store.products.filter(product => product.isDemo)].slice(0, 4);
   return '<section class="hero"><div class="wrap"><img src="/hero.svg" width="820" height="570" alt=""><div class="hero-copy">' +
     '<h1>Tutto quello<br>che cerchi.<span>Davveroo.</span></h1><p>Dalla tecnologia per la tua scrivania agli accessori per la casa.</p>' +
-    '<a class="btn light" href="#/shop">Sfoglia il catalogo <span>↗</span></a></div></div></section>' +
-    '<section class="wrap section"><div class="section-head"><h2>Prodotti in evidenza</h2></div>' +
-    (featured.length ? grid(featured) : '<p>Il catalogo è in aggiornamento.</p>') + '</section>';
+    '<a class="btn light" href="#/shop">Esplora gli annunci <span>↗</span></a></div></div></section>' +
+    '<section class="wrap section"><div class="section-head"><h2>Annunci in evidenza</h2></div>' +
+    (featured.length ? grid(featured) : '<p>Al momento non ci sono annunci.</p>') + '</section>';
 }
 
 function catalogUrl(params) {
@@ -172,7 +139,7 @@ function shop(params) {
   const view = catalogView(store.products, store.categories, params);
   const { results, facets, selected, activeCategory, legacyCategory, query, tree } = view;
   const sort = params.get("sort") || "new";
-  const currentTitle = activeCategory?.name || legacyCategory || 'Catalogo';
+  const currentTitle = activeCategory?.name || legacyCategory || 'Annunci';
   const reset = new URLSearchParams(params);
   for (const key of [...reset.keys()]) if (key.startsWith('f:') || ['min', 'max', 'stock'].includes(key)) reset.delete(key);
   const applied = [...selected.values()].reduce((count, values) => count + values.size, 0) +
@@ -198,11 +165,11 @@ function shop(params) {
     filtersOpen + '" aria-controls="facet-body">Filtri' + (applied ? ' (' + applied + ')' : '') + '</button><div id="facet-body" data-open="' + filtersOpen +
     '"><div class="facet-heading"><h2>Filtri</h2>' + refined + '</div><nav class="facet-category" aria-label="Categorie">' + catLinks +
     '</nav><form id="catalog-filters">' + checkbox + priceFields + groups + '</form><button type="button" class="btn" id="show-filter-results">Mostra ' +
-    results.length + (results.length === 1 ? ' prodotto' : ' prodotti') + '</button></div></aside><section id="catalog-results" aria-label="Risultati" tabindex="-1"><div class="toolbar">' +
-    '<span>' + results.length + (results.length === 1 ? ' prodotto' : ' prodotti') + '</span><label>Ordina <select id="sort">' +
+    results.length + (results.length === 1 ? ' annuncio' : ' annunci') + '</button></div></aside><section id="catalog-results" aria-label="Risultati" tabindex="-1"><div class="toolbar">' +
+    '<span>' + results.length + (results.length === 1 ? ' annuncio' : ' annunci') + '</span><label>Ordina <select id="sort">' +
     [["new", "Novità"], ["asc", "Prezzo crescente"], ["desc", "Prezzo decrescente"]].map(([value, name]) =>
       '<option value="' + value + '" ' + (sort === value ? 'selected' : '') + '>' + name + '</option>').join("") +
-    '</select></label></div>' + activeFacets(params, view) + (results.length ? grid(results) : '<div class="empty"><h2>Nessun prodotto trovato</h2>' +
+    '</select></label></div>' + activeFacets(params, view) + (results.length ? grid(results) : '<div class="empty"><h2>Nessun annuncio trovato</h2>' +
     '<a class="btn outline" href="#/shop">Mostra tutto</a></div>') + '</section></div>';
 }
 
@@ -266,58 +233,24 @@ function detail(product, params) {
   ].filter(Boolean);
   const features = details.length ? '<dl class="product-specifications">' + details.map(([name, value]) =>
     '<div><dt>' + esc(name) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '';
-  const status = product.isDemo ? 'Prodotto dimostrativo. L’acquisto non è disponibile.' : inStock ? 'Disponibile' : 'Esaurito';
-  const buy = product.isDemo ? '' : '<button class="btn" data-add="' + lineKey(product.id, selection?.id) +
-    '" ' + (inStock && selection ? '' : 'disabled') + '>Aggiungi al carrello</button>';
+  const status = product.isDemo ? 'Annuncio dimostrativo.' : inStock ? 'Disponibile' : 'Non disponibile';
+  const seller = product.seller ?? { name: 'Davveroo', email: 'info@davveroo.it' };
+  const subject = product.name + (selection?.id ? ' · ' + variantLabel(selection) : '');
+  const email = 'mailto:' + encodeURIComponent(seller.email ?? '').replace(/%40/g, '@') + '?subject=';
+  const contact = !product.isDemo && inStock && seller.email
+    ? '<a class="btn" href="' + esc(email + encodeURIComponent('Annuncio Davveroo: ' + subject)) +
+      '">Contatta il venditore</a><a class="btn outline" href="' +
+      esc(email + encodeURIComponent('Offerta per ' + subject) +
+        '&body=' + encodeURIComponent('Ciao, ti propongo € ')) + '">Fai un’offerta</a>' : '';
+  const sellerDetails = product.isDemo ? '' : '<p class="seller-contact"><strong>' + esc(seller.name) + '</strong>' +
+    (contact ? '<br>Concorda prezzo, consegna e pagamento direttamente con il venditore.' : '') + '</p>';
   return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="' + esc(category) + '">← ' +
     esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' + esc(product.description) + '</p>' + features +
     '<strong class="price-lg">' + displayed + '</strong>' + options + '<p class="' +
-    (product.isDemo ? 'demo-note' : 'muted') + '">' + status + '</p><div class="product-actions">' + buy +
+    (product.isDemo ? 'demo-note' : 'muted') + '">' + status + '</p>' + sellerDetails + '<div class="product-actions">' + contact +
     '<button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
     favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
       'Salva nei preferiti') + '</button></div></div></div>';
-}
-
-function lineKey(id, variantId) {
-  return variantId ? id + ':' + variantId : String(id);
-}
-
-function cartProduct(key) {
-  const [id, variantId] = key.split(':').map(Number);
-  const product = store.byId.get(id);
-  if (!product || product.isDemo) return null;
-  if (!product.usesVariants) return variantId ? null : product;
-  const variant = offers(product).find(item => item.id === variantId);
-  return variant ? { ...product, price: variant.price, stock: variant.stock, optionTitle: variantLabel(variant), variantId } : null;
-}
-
-function cartLines() {
-  const lines = [];
-  for (const [key, quantity] of cart) {
-    const product = cartProduct(key);
-    if (product) lines.push({ key, product, quantity });
-  }
-  return lines;
-}
-
-function updateCart() {
-  const lines = cartLines();
-  const count = lines.reduce((total, line) => total + line.quantity, 0);
-  $("#cart-count").textContent = count;
-  $("#open-cart").setAttribute("aria-label", "Apri carrello, " + count + " articoli");
-  $("#cart-content").innerHTML = lines.length ?
-    '<div class="cart-list">' + lines.map(({ key, product, quantity }) => '<div class="cart-line">' + tile(product) +
-      '<div><a href="#/product/' + product.id + '" data-dismiss>' + esc(product.name) + '</a>' + (product.optionTitle ? '<small class="cart-option">' + esc(product.optionTitle) + '</small>' : '') + '<div class="quantity">' +
-      '<button data-quantity="-1" data-id="' + key + '" aria-label="Diminuisci quantità">−</button><span>' + quantity +
-      '</span><button data-quantity="1" data-id="' + key + '" aria-label="Aumenta quantità" ' +
-      (quantity >= Math.min(product.stock, 20) ? 'disabled' : '') + '>+</button></div></div><b>' +
-      cash(product.price * quantity) + '</b></div>').join("") + '</div><div class="cart-foot"><div><strong>Subtotale</strong><strong>' +
-    cash(subtotal(lines)) + '</strong></div><a href="#/checkout" data-dismiss class="btn">Vai al riepilogo</a></div>' :
-    '<div class="cart-list"><h3>Il carrello è vuoto</h3></div><div class="cart-foot"><a href="#/shop" data-dismiss class="btn">Esplora il catalogo</a></div>';
-}
-
-function subtotal(lines) {
-  return lines.reduce((sum, { product, quantity }) => sum + product.price * quantity, 0);
 }
 
 function currentRoute() {
@@ -325,29 +258,12 @@ function currentRoute() {
   return { path, params: new URLSearchParams(query) };
 }
 
-function changeCart(key, delta) {
-  const product = cartProduct(key);
-  if (!product || checkoutBusy) return false;
-  const before = cart.get(key) || 0;
-  if (!before && delta > 0 && cart.size >= 30) return false;
-  const after = delta < 0
-    ? Math.max(0, before + delta)
-    : Math.max(before, Math.min(20, product.stock, before + delta));
-  if (before === after) return false;
-  if (after) cart.set(key, after);
-  else cart.delete(key);
-  persist(cartKey, Object.fromEntries(cart));
-  updateCart();
-  if (currentRoute().path === "/checkout") render();
-  return true;
-}
-
-function checkoutLink() {
-  return '<a class="order-back" href="#/shop">' + icon("back") + 'Continua gli acquisti</a>';
+function orderBack() {
+  return '<a class="order-back" href="#/shop">' + icon("back") + 'Torna agli annunci</a>';
 }
 
 function orderLayout(head, content) {
-  return '<div class="order-page"><div class="wrap order-wrap">' + checkoutLink() + head + content + '</div></div>';
+  return '<div class="order-page"><div class="wrap order-wrap">' + orderBack() + head + content + '</div></div>';
 }
 
 function orderAmounts(products, shipping, total, totalLabel) {
@@ -357,107 +273,9 @@ function orderAmounts(products, shipping, total, totalLabel) {
     cash(total) + '</dd></div></dl>';
 }
 
-function checkoutItem({ key, product, quantity }) {
-  const { id, name, category, price, stock } = product;
-  const label = esc(name);
-  return '<li class="order-item"><a class="order-thumbnail" href="#/product/' + id + '" aria-label="Scheda di ' + label + '">' +
-    tile(product) + '</a><div class="order-item-info"><p>' + esc(category) + '</p><a href="#/product/' + id + '">' +
-    label + "</a>" + (product.optionTitle ? '<span>' + esc(product.optionTitle) + '</span>' : '') + '<span>' + cash(price) + ' / unità</span></div><div class="order-item-actions">' +
-    '<div class="order-stepper" role="group" aria-label="Quantità di ' + label + '"><button type="button" data-id="' + key +
-    '" data-quantity="-1" aria-label="Diminuisci quantità di ' + label + '" ' + (quantity <= 1 || checkoutBusy ? 'disabled' : '') +
-    '>−</button><span aria-live="polite">' + quantity + '</span><button type="button" data-id="' + key +
-    '" data-quantity="1" aria-label="Aumenta quantità di ' + label + '" ' + (quantity >= Math.min(stock, 20) || checkoutBusy ? 'disabled' : '') +
-    '>+</button></div><button class="order-remove" type="button" data-remove="' + key + '" aria-label="Rimuovi ' + label + '" ' +
-    (checkoutBusy ? 'disabled' : '') + '>' + icon("trash") + '<span>Rimuovi</span></button></div><strong class="order-line-total">' +
-    cash(price * quantity) + '</strong></li>';
-}
-
 function orderHelp() {
   return '<aside class="order-help">' + icon("head") + '<div><strong>Hai bisogno di aiuto?</strong>' +
     '<a href="mailto:info@davveroo.it">Scrivici a info@davveroo.it</a></div></aside>';
-}
-
-function checkout() {
-  const lines = cartLines();
-  const head = '<h1 class="order-title">Riepilogo ordine</h1>';
-  const message = '<p class="order-notice" id="checkout-message" role="status"' + (checkoutMessage ? '' : ' hidden') + '>' +
-    esc(checkoutMessage) + '</p>';
-  if (!lines.length) {
-    return orderLayout(head, message + '<section class="order-state order-panel"><span class="order-state-icon">' +
-      icon("bag") + '</span><h2>Il carrello è vuoto</h2><p>Aggiungi un prodotto per preparare il tuo ordine.</p>' +
-      '<a class="btn" href="#/shop">Esplora il catalogo ' + icon("arrow") + '</a></section>');
-  }
-  const count = lines.reduce((sum, item) => sum + item.quantity, 0);
-  const items = subtotal(lines);
-  const shipping = store.checkoutEnabled ? store.shippingPrice : null;
-  const destinations = Array.isArray(store.shippingCountries)
-    ? store.shippingCountries.map(code => regions.of(code)).join(", ") : "";
-  const payment = store.checkoutEnabled
-    ? '<button id="pay" type="button" class="btn order-pay"' + (checkoutBusy ? ' disabled aria-busy="true"' : '') + '>' +
-      (checkoutBusy ? 'Apertura pagamento…' : 'Prosegui al pagamento') + icon("arrow") + '</button>' +
-      '<p class="order-payment-note">' + icon("shield") + 'Indirizzo e pagamento con carta su Stripe</p>'
-    : '<p class="order-status-note">' + icon("clock") + 'Gli acquisti online saranno disponibili a breve.</p>';
-  const signIn = !store.checkoutEnabled || !account.ready ? '' : account.customer
-    ? '<p class="order-payment-note">' + icon("person") + '<span>Ordine associato al tuo <a href="#/account">account</a></span></p>'
-    : '<p class="order-payment-note">' + icon("person") + '<span><a href="#/account?ritorno=checkout">Accedi</a> per ritrovare l’ordine nel tuo account.</span></p>';
-  return orderLayout(head, message + '<div class="order-layout"><section class="order-panel order-products" aria-labelledby="items-title">' +
-    '<div class="order-panel-heading"><h2 id="items-title">Prodotti nel carrello</h2><span>' +
-    count + (count === 1 ? ' articolo' : ' articoli') + '</span></div><ul class="order-items">' + lines.map(checkoutItem).join("") +
-    '</ul></section><div class="order-side"><section class="order-panel order-totals" aria-labelledby="totals-title">' +
-    '<h2 id="totals-title">Totale ordine</h2>' + orderAmounts(items, shipping, items + (shipping ?? 0), shipping === null ? "Totale parziale" : "Totale") + payment +
-    (destinations && store.checkoutEnabled ? '<p class="order-shipping-note">' + icon("truck") + '<span>Consegna in ' + esc(destinations) + '</span></p>' : '') +
-    signIn + '</section>' + orderHelp() + '</div></div>');
-}
-
-async function startCheckout() {
-  if (checkoutBusy) return;
-  checkoutBusy = true;
-  checkoutMessage = "";
-  render();
-  try {
-    const lines = cartLines();
-    const items = lines.map(({ product, quantity }) => ({ id: product.id, variantId: product.variantId, quantity }));
-    const quote = { shippingPrice: store.shippingPrice, prices: lines.map(({ product }) => product.price) };
-    const signature = JSON.stringify({ items, quote });
-    if (!attempt || attempt.signature !== signature) {
-      attempt = { id: crypto.randomUUID(), signature, items };
-      persist("davveroo-store-checkout", attempt);
-    }
-    const result = await api("?action=checkout", { id: attempt.id, items, quote });
-    const target = new URL(result.url);
-    if (target.origin !== "https://checkout.stripe.com") throw new Error("Indirizzo di pagamento non valido.");
-    location.assign(target.href);
-    return;
-  } catch (error) {
-    checkoutMessage = error.message || "Pagamento non disponibile. Riprova.";
-    if (error.status === 401) {
-      account.customer = null;
-      attempt = null;
-      persist("davveroo-store-checkout", null);
-    }
-    if (error.status === 409) {
-      attempt = null;
-      persist("davveroo-store-checkout", null);
-      await loadCatalog();
-    }
-  }
-  checkoutBusy = false;
-  render();
-  $("#checkout-message")?.scrollIntoView({ block: "nearest" });
-}
-
-function clearPurchasedItems(reference) {
-  if (!reference || attempt?.id !== reference) return;
-  for (const { id, variantId, quantity } of attempt.items) {
-    const key = lineKey(id, variantId);
-    const remaining = (cart.get(key) || 0) - quantity;
-    if (remaining > 0) cart.set(key, remaining);
-    else cart.delete(key);
-  }
-  attempt = null;
-  persist("davveroo-store-checkout", null);
-  persist(cartKey, Object.fromEntries(cart));
-  updateCart();
 }
 
 async function checkOrder(state) {
@@ -466,9 +284,10 @@ async function checkOrder(state) {
   state.error = false;
   render();
   try {
-    const result = await api("?action=status&session=" + encodeURIComponent(state.session));
+    const response = await fetch("/api/shop?action=status&session=" + encodeURIComponent(state.session));
+    if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+    const result = await response.json();
     state.order = result;
-    if (paidStatuses.has(result.status)) clearPurchasedItems(result.reference);
     if (result.status === "pending" && state.retries < 4 && state === orderStatus) {
       state.retries++;
       orderTimer = setTimeout(() => {
@@ -515,8 +334,8 @@ function orderPage(state) {
     action = "";
   } else if (state.order?.status === "expired") {
     title = "Sessione di pagamento scaduta";
-    detail = "Puoi riaprire il carrello e avviare un nuovo pagamento.";
-    action = '<a class="btn" href="#/checkout">Torna al carrello ' + icon("arrow") + '</a>';
+    detail = "Puoi contattare direttamente un venditore dagli annunci.";
+    action = '<a class="btn" href="#/shop">Esplora gli annunci ' + icon("arrow") + '</a>';
   } else if (state.error) {
     title = "Stato non disponibile";
     detail = "Riprova tra poco o contatta l’assistenza.";
@@ -536,9 +355,14 @@ function render() {
     renderAccount(main, path, params, render);
     return;
   }
-  document.title = path === "/checkout" ? "Riepilogo ordine — Davveroo"
-    : path === "/ordine" ? "Il tuo ordine — Davveroo" : "Davveroo — Il tuo nuovo negozio online";
+  if (path === "/vendi") {
+    document.title = "Area venditori — Davveroo";
+    renderSeller(main, loadCatalog);
+    return;
+  }
+  document.title = "Davveroo — Annunci e offerte";
   if (path === "/ordine") {
+    document.title = "Il tuo ordine — Davveroo";
     const session = params.get("session");
     if (orderStatus?.session !== session) {
       clearTimeout(orderTimer);
@@ -554,20 +378,28 @@ function render() {
     });
     return;
   }
+  if (path === "/checkout") {
+    main.innerHTML = pageHead("Annunci Davveroo", "Puoi concordare l’acquisto direttamente con il venditore.") +
+      '<div class="wrap section"><a class="btn" href="#/shop">Esplora gli annunci</a> ' +
+      '<a class="btn outline" href="#/account">Consulta gli ordini precedenti</a></div>';
+    return;
+  }
   if (store.loading) { main.innerHTML = pageHead("Caricamento catalogo…"); return; }
   if (store.error) {
-    main.innerHTML = pageHead("Negozio temporaneamente indisponibile") +
+    main.innerHTML = pageHead("Annunci temporaneamente indisponibili") +
       '<div class="wrap section"><button class="btn" type="button" id="retry">Riprova</button></div>';
-    $("#retry").onclick = loadCatalog;
+    $("#retry").onclick = () => {
+      loadCatalog();
+      render();
+    };
     return;
   }
   if (!path || path === "/") main.innerHTML = home();
   else if (path === "/shop") main.innerHTML = shop(params);
-  else if (path === "/checkout") main.innerHTML = checkout();
   else if (path === "/favorites") {
     const products = store.products.filter(product => favorites.has(product.id));
     main.innerHTML = pageHead("Preferiti") + '<div class="wrap section">' +
-      (products.length ? grid(products) : '<p>Nessun preferito. <a href="#/shop">Sfoglia il catalogo</a></p>') + '</div>';
+      (products.length ? grid(products) : '<p>Nessun preferito. <a href="#/shop">Esplora gli annunci</a></p>') + '</div>';
   } else {
     const product = path.startsWith("/product/") && store.byId.get(Number(path.slice(9)));
     main.innerHTML = product ? detail(product, params) : pageHead("Pagina non trovata");
@@ -584,66 +416,37 @@ function render() {
     render();
     $("#choose-variant").focus();
   });
-  $("#pay")?.addEventListener("click", startCheckout);
 }
 
+let catalogRevision = 0;
 async function loadCatalog() {
+  const revision = ++catalogRevision;
   store.loading = true;
   store.error = false;
-  render();
   try {
-    const data = await api();
-    Object.assign(store, data, { byId: new Map(data.products.map(product => [product.id, product])) });
-    let revised = false;
-    for (const [key, quantity] of cart) {
-      const offer = cartProduct(key);
-      const available = offer?.stock || 0;
-      const held = offer && attempt?.items?.some(item => lineKey(item.id, item.variantId) === key && item.quantity === quantity);
-      if (available >= quantity || held) continue;
-      if (available) cart.set(key, available);
-      else cart.delete(key);
-      revised = true;
-    }
-    if (revised) {
-      persist(cartKey, Object.fromEntries(cart));
-      toast("Il carrello è stato aggiornato in base alla disponibilità.");
-    }
-  } catch { store.error = true; }
-  finally {
-    store.loading = false;
-    updateCart();
-    if (!currentRoute().path.startsWith("/account")) render();
+    const response = await fetch("/api/shop");
+    if (!response.ok) throw new Error();
+    const { products, categories } = await response.json();
+    if (revision !== catalogRevision) return;
+    Object.assign(store, { products, categories, byId: new Map(products.map(product => [product.id, product])) });
+  } catch {
+    if (revision !== catalogRevision) return;
+    store.error = true;
   }
+  store.loading = false;
+  const { path } = currentRoute();
+  if (!path.startsWith("/account") && path !== "/vendi" && path !== "/ordine") render();
 }
 
 document.addEventListener("click", event => {
-  const control = event.target.closest("[data-add],[data-quantity],[data-remove],[data-favorite],[data-dismiss]");
-  if (!control) return;
-  const { add, quantity, id, remove, favorite } = control.dataset;
-  if (add) {
-    const added = changeCart(add, 1);
-    toast(added ? "Prodotto aggiunto al carrello" : "Il carrello ha raggiunto il limite per questo acquisto");
-    if (!dialog.open) dialog.showModal();
-  }
-  if (quantity) {
-    const scope = dialog.contains(control) ? dialog : main;
-    changeCart(id, Number(quantity));
-    const controls = [...scope.querySelectorAll('[data-id="' + id + '"][data-quantity]:not(:disabled)')];
-    (controls.find(item => item.dataset.quantity === quantity) ?? controls[0] ?? scope.querySelector("a"))?.focus();
-  }
-  if (remove) {
-    changeCart(remove, -(cart.get(remove) || 0));
-    (main.querySelector(".order-remove") ?? main.querySelector(".order-back"))?.focus();
-    toast("Prodotto rimosso dal carrello");
-  }
-  if (favorite) {
-    const productId = Number(favorite);
-    if (favorites.has(productId)) favorites.delete(productId);
-    else favorites.add(productId);
-    persist(favoriteKey, [...favorites]);
-    render();
-  }
-  if (control.hasAttribute("data-dismiss")) dialog.close();
+  const favorite = event.target.closest("[data-favorite]");
+  if (!favorite) return;
+  const productId = Number(favorite.dataset.favorite);
+  if (favorites.has(productId)) favorites.delete(productId);
+  else favorites.add(productId);
+  persist(favoriteKey, [...favorites]);
+  render();
+  main.querySelector('[data-favorite="' + productId + '"]')?.focus();
 });
 
 $("#search").addEventListener("submit", event => {
@@ -652,49 +455,47 @@ $("#search").addEventListener("submit", event => {
   location.hash = query ? "/shop?" + new URLSearchParams({ q: query }) : "/shop";
 });
 $("#favorites").onclick = () => { location.hash = "/favorites"; };
-$("#open-cart").onclick = () => { updateCart(); dialog.showModal(); };
-$("#close-cart").onclick = () => dialog.close();
 const menu = $("#mobile-nav");
-$("#open-menu").onclick = () => {
-  menu.hidden = !menu.hidden;
-  $("#open-menu").setAttribute("aria-expanded", String(!menu.hidden));
-};
+const menuButton = $("#open-menu");
+function setMenu(open) {
+  menu.hidden = !open;
+  menuButton.setAttribute("aria-expanded", String(open));
+  menuButton.setAttribute("aria-label", open ? "Chiudi menu" : "Apri menu");
+}
+
+function skipToContent(event) {
+  event.preventDefault();
+  setMenu(false);
+  main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+$(".skip").addEventListener("click", skipToContent);
+menuButton.addEventListener("click", () => setMenu(menu.hidden));
+menu.addEventListener("click", event => {
+  if (event.target.closest("a")?.hash === location.hash) skipToContent(event);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !menu.hidden) {
+    setMenu(false);
+    menuButton.focus();
+  }
+});
 window.addEventListener("hashchange", () => {
-  menu.hidden = true;
-  $("#open-menu").setAttribute("aria-expanded", "false");
+  setMenu(false);
   const { path } = currentRoute();
-  if (path !== "/ordine") { clearTimeout(orderTimer); orderStatus = null; }
   render();
-  if (path === "/checkout" || path === "/ordine" || path.startsWith("/account")) main.focus({ preventScroll: true });
+  if (path !== "/ordine") { clearTimeout(orderTimer); orderStatus = undefined; }
+  if (path.startsWith("/account") || path === "/vendi" || path === "/ordine") main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 });
 
 window.addEventListener("pageshow", event => {
-  if (event.persisted && currentRoute().path === "/checkout") {
-    checkoutBusy = false;
-    loadCatalog();
-  }
+  if (event.persisted && currentRoute().path === "/vendi") render();
 });
 
-async function initialize() {
-  const [route, query] = location.hash.slice(1).split("?");
-  const cancelled = new URLSearchParams(query).get("cancel");
-  if (route === "/checkout" && cancelled && cancelled === attempt?.id) {
-    try {
-      const result = await api("?action=cancel", { id: cancelled });
-      if (result.status === "expired") {
-        attempt = null;
-        persist("davveroo-store-checkout", null);
-        checkoutMessage = "Pagamento annullato. I prodotti sono ancora nel carrello.";
-      }
-      history.replaceState(null, "", "#/checkout");
-    } catch { checkoutMessage = "Impossibile aggiornare la sessione. Riprova tra poco o contatta l’assistenza."; }
-  }
-  updateCart();
-  await loadCatalog();
-}
+render();
 refreshAccount().then(() => {
-  const { path } = currentRoute();
-  if (path.startsWith("/account") || path === "/checkout") render();
+  if (currentRoute().path === "/account") render();
 });
-initialize();
+loadCatalog();

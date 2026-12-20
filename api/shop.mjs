@@ -1,4 +1,4 @@
-const root = 'https://api.davveroo.it/api/storefront';
+const origin = 'https://api.davveroo.it';
 const customerCookieName = '__Host-davveroo-customer';
 
 export function customerSession(request) {
@@ -10,7 +10,15 @@ export function customerCookie(token, lifetime) {
   return customerCookieName + '=' + token + '; Path=/; Max-Age=' + lifetime + '; Secure; HttpOnly; SameSite=Lax';
 }
 
-export async function shopRequest(path, { method = 'GET', body, privateAccess = false, image = false, session = '', client = '' } = {}) {
+export function shopRequest(path, options) {
+  return backendRequest('/api/storefront' + path, options);
+}
+
+export function sellerLogin(body) {
+  return backendRequest('/api/business/password/login', { method: 'POST', body });
+}
+
+async function backendRequest(path, { method = 'GET', body, privateAccess = false, image = false, session = '', client = '', bearer = '' } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (privateAccess) {
@@ -22,9 +30,10 @@ export async function shopRequest(path, { method = 'GET', body, privateAccess = 
 
   if (session) headers['x-storefront-session'] = session;
   if (client) headers['x-storefront-client'] = client;
+  if (bearer) headers.Authorization = 'Bearer ' + bearer;
 
   try {
-    const response = await fetch(root + path, {
+    const response = await fetch(origin + path, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -53,29 +62,19 @@ export function reply(data, status = 200) {
 async function handle(request) {
   const url = new URL(request.url);
   const action = url.searchParams.get('action') || 'catalog';
-  if (request.method === 'GET' && action === 'catalog') return shopRequest('/catalog');
+  if (action === 'checkout' || action === 'cancel') {
+    return reply({ error: 'Concorda l’acquisto direttamente con il venditore.' }, 410);
+  }
   if (request.method === 'GET' && action === 'status') {
     const id = url.searchParams.get('session') ?? '';
     if (!/^cs_(?:test|live)_[A-Za-z0-9]{10,240}$/.test(id)) return reply({ error: 'Ordine non trovato.' }, 404);
     return shopRequest('/checkout/' + id);
   }
-  if (request.method === 'POST' && ['checkout', 'cancel'].includes(action)) {
-    if (request.headers.get('origin') !== url.origin) return reply({ error: 'Richiesta non consentita.' }, 403);
-    if (!request.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Formato non valido.' }, 415);
-    try {
-      const path = action === 'checkout' ? '/checkout' : '/checkout/cancel';
-      const session = customerSession(request);
-      const response = await shopRequest(path, {
-        method: 'POST',
-        body: JSON.parse(await readBody(request, 4096)),
-        session,
-        privateAccess: Boolean(session),
-      });
-      if (session && response.status === 401) response.headers.set('Set-Cookie', customerCookie('', 0));
-      return response;
-    } catch (error) {
-      return reply({ error: 'Carrello non valido.' }, error instanceof RangeError ? 413 : 400);
-    }
+  if (request.method === 'GET' && action === 'catalog') {
+    const response = await shopRequest('/catalog');
+    if (!response.ok) return response;
+    const { products, categories } = await response.json();
+    return reply({ products, categories });
   }
   return reply({ error: 'Richiesta non valida.' }, 405);
 }

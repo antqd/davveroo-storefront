@@ -13,7 +13,7 @@ const equal = (a,b) => timingSafeEqual(digest(a),digest(b));
 const sign = (key, host, value) => createHmac('sha256',key).update('davveroo-admin:v2:' + host + ':' + value).digest('hex');
 const cookie = (value,age) => COOKIE + '=' + value + '; Path=/; Max-Age=' + age + '; Secure; HttpOnly; SameSite=Strict';
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const nav = [['catalogo','Catalogo'],['categorie','Categorie'],['magazzino','Magazzino'],['ordini','Ordini'],['impostazioni','Spedizioni e pagamenti']];
+const nav = [['catalogo','Catalogo'],['categorie','Categorie'],['magazzino','Magazzino'],['ordini','Ordini precedenti']];
 
 function render(title, content, script = false) {
   return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
@@ -46,7 +46,7 @@ function login(status=200,error='',email='') {
 const productForm = `<form id="product-form" hidden>
   <label>SKU<input name="sku" maxlength="64" required></label>
   <label>Nome<input name="name" maxlength="160" required></label>
-  <label>Prezzo IVA inclusa (€)<input name="price" type="number" step="0.01" min="0.50" max="99999.99" required></label>
+  <label>Prezzo richiesto (€)<input name="price" type="number" step="0.01" min="0" max="99999.99" required></label>
   <label>Quantità disponibile<input name="stock" type="number" step="1" min="0" max="999999" required></label>
   <label>Categoria<select name="categoryId" aria-label="Categoria"></select></label>
   <label id="legacy-category" hidden>Categoria esistente<input name="category" maxlength="100"></label>
@@ -91,30 +91,22 @@ const productFilters = `<div class="admin-filters">
   <label>Visibilità<select id="filter-visibility"><option value="">Tutti</option><option value="live">Pubblicati</option><option value="draft">Bozze</option><option value="demo">Demo</option></select></label>
 </div>`;
 
-const settingsForm = `<form id="settings-form" hidden>
-  <label>Paesi di spedizione (codici UE separati da virgola)<input name="countries" placeholder="IT" required></label>
-  <label>Tariffa di spedizione per ordine (€)<input name="shippingPrice" type="number" step="0.01" min="0" max="1000" required></label>
-  <label class="check"><input name="checkoutEnabled" type="checkbox"> Consenti gli acquisti online</label>
-  <button type="submit">Salva impostazioni</button>
-</form>`;
-
 function dashboard(section) {
   const tabs=nav.map(([id,label])=>'<a href="/admin?sezione='+id+'"'+(id===section?' aria-current="page"':'')+'>'+label+'</a>').join('');
   const head='<header class="top">'+brand()+'<form method="post" action="/admin"><input type="hidden" name="action" value="logout"><button type="submit" class="secondary">Esci</button></form></header>';
-  const labels={catalogo:'Catalogo prodotti',categorie:'Categorie e reparti',magazzino:'Magazzino',ordini:'Ordini',impostazioni:'Spedizioni e pagamenti'};
+  const labels={catalogo:'Catalogo prodotti',categorie:'Categorie e reparti',magazzino:'Magazzino',ordini:'Ordini precedenti'};
   const headers={catalogo:['SKU','Prodotto','Prezzo','Disponibili','Visibilità','Azioni'],categorie:['Categoria','Azioni'],magazzino:['SKU','Prodotto','Disponibilità'],ordini:['Ordine','Articoli e spedizione','Totale','Stato']};
   const table = headers[section] ? '<div class="table-wrap"><table aria-label="'+labels[section]+'"><thead><tr>'+headers[section].map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr></thead><tbody id="records"></tbody></table></div>' : '';
   const form = {
     catalogo: '<button type="button" id="add" disabled>Aggiungi prodotto</button>' + productForm + productFilters,
     categorie: '<button type="button" id="add-category" disabled>Aggiungi categoria</button>' + categoryForm,
     magazzino: productFilters,
-    impostazioni: settingsForm,
   }[section] || '';
   return page(200,labels[section],head+'<main class="layout"><nav aria-label="Sezioni gestione">'+tabs+'</nav><div class="content" data-section="'+section+'"><h1>'+labels[section]+'</h1><section class="card">'+form+'<p id="feedback" role="status">Caricamento…</p>'+table+'</section></div></main>',{script:true});
 }
 
 const resources = {
-  catalogo: '/products', categorie: '/categories', magazzino: '/products', ordini: '/orders', impostazioni: '/settings',
+  catalogo: '/products', categorie: '/categories', magazzino: '/products', ordini: '/orders',
 };
 
 async function adminData(request, url, authenticated) {

@@ -1,3 +1,4 @@
+import { checkFile, prepareImage } from './listing-image.js';
 import { fillCategories, productEditor } from './catalog-admin.js';
 import { catalogSearchKey, categoryTree } from './catalog-tree.js';
 
@@ -6,7 +7,6 @@ const section = view.dataset.section;
 const records = document.querySelector('#records');
 const feedback = document.querySelector('#feedback');
 const productForm = document.querySelector('#product-form');
-const settingsForm = document.querySelector('#settings-form');
 const categoryForm = document.querySelector('#category-form');
 const detailsEditor = productForm ? productEditor(productForm) : null;
 const filterSearch = document.querySelector('#filter-products');
@@ -23,7 +23,6 @@ const statusLabels = {
 
 let editing = null;
 let previewUrl = '';
-const imageFileTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const uploadedPrefix = '/api/storefront/images/';
 
 async function request(body, resource = section) {
@@ -85,38 +84,6 @@ function edit(product = null) {
   setPreview(storedPreview(product));
   productForm.hidden = false;
   productForm.elements.sku.focus();
-}
-
-function checkFile(file) {
-  if (file.size > 20 * 1024 * 1024) throw new Error('Scegli un’immagine di massimo 20 MB.');
-  if (file.type && !imageFileTypes.has(file.type)) throw new Error('Scegli un’immagine JPEG, PNG o WebP.');
-}
-
-async function prepareImage(file) {
-  checkFile(file);
-  let bitmap;
-  try { bitmap = await createImageBitmap(file); }
-  catch { throw new Error('Impossibile leggere l’immagine. Scegli un altro file.'); }
-  const canvas = document.createElement('canvas');
-  try {
-    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    for (const quality of [0.86, 0.72, 0.65, 0.60, 0.55]) {
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality));
-      if (blob?.size && blob.size <= 650 * 1024) {
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        let binary = '';
-        for (let offset = 0; offset < bytes.length; offset += 16384) {
-          binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
-        }
-        return btoa(binary);
-      }
-      scale *= 0.72;
-    }
-  } finally { bitmap.close(); }
-  throw new Error('Impossibile ridimensionare l’immagine. Scegli un file più piccolo.');
 }
 
 function productLabel(product) {
@@ -256,15 +223,6 @@ async function load() {
     document.querySelector('#add-category').disabled = false;
     return showCategories();
   }
-  if (settingsForm) {
-    const fields = settingsForm.elements;
-    fields.countries.value = data.countries.join(', ');
-    fields.shippingPrice.value = (data.shippingPrice / 100).toFixed(2);
-    fields.checkoutEnabled.checked = data.checkoutEnabled;
-    fields.checkoutEnabled.disabled = !data.paymentsConfigured;
-    settingsForm.hidden = false;
-    return data.paymentsConfigured ? '' : 'Pagamenti Stripe in attesa di configurazione.';
-  }
   records.replaceChildren();
   for (const record of data) showOrder(record);
   return data.length ? '' : section === 'ordini' ? 'Nessun ordine ricevuto.' : 'Nessun prodotto inserito.';
@@ -387,16 +345,5 @@ if (categoryForm) {
   });
 }
 
-if (settingsForm) {
-  settingsForm.addEventListener('submit', event => {
-    event.preventDefault();
-    const { countries, shippingPrice, checkoutEnabled } = settingsForm.elements;
-    save(event.submitter, {
-      countries: countries.value.split(',').map(country => country.trim().toUpperCase()).filter(Boolean),
-      shippingPrice: Math.round(shippingPrice.valueAsNumber * 100),
-      checkoutEnabled: checkoutEnabled.checked,
-    });
-  });
-}
 
 load().then(message => { feedback.textContent = message; }).catch(error => { feedback.textContent = error.message; });

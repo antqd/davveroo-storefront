@@ -1,50 +1,67 @@
 # Davveroo Storefront
 
-Il negozio pubblico e il pannello `/admin` sono distribuiti su Vercel. Il backend
-Express e il database del negozio sono gestiti su `api.davveroo.it` nel progetto
-privato `davveroo-backend`. Le API Vercel inoltrano solo le operazioni del negozio.
+Davveroo pubblica gli annunci delle attività. Dalla scheda di un annuncio il
+cliente contatta il venditore via email. Prezzo, consegna e pagamento si
+concordano direttamente con il venditore.
 
-## Primo avvio
+## Pubblicare un annuncio
 
-1. Apri `/admin` e accedi con `info@davveroo.it` e la password amministratore.
-2. In **Catalogo**, aggiungi i prodotti reali con SKU, categoria, prezzo IVA
-   inclusa e disponibilità. Puoi caricare un’immagine JPEG, PNG o WebP dal computer
-   (fino a 20 MB, ridimensionata al salvataggio) o indicare un URL HTTPS. Spunta
-   **Visibile nel negozio** per pubblicarli. Per ritirare un articolo, togli la spunta.
-3. In **Spedizioni e pagamenti**, imposta i Paesi di destinazione e la tariffa per
-   ordine, quindi abilita gli acquisti online. Stripe gestisce il pagamento con carta
-   e la raccolta dell’indirizzo. Il catalogo è vuoto finché non pubblichi un prodotto.
-4. In **Ordini**, apri i dettagli degli ordini pagati, avvia la preparazione e
-   registra la spedizione e il tracking.
+1. Apri **Pubblica annuncio** e accedi con email e password della tua attività
+   DavverooPay. Se l’email è condivisa da più attività, inserisci anche l’ID attività.
+2. Inserisci titolo, descrizione, categoria, prezzo richiesto ed email pubblica
+   per i contatti. Puoi caricare una foto JPEG, PNG o WebP fino a 20 MB.
+3. Salva con **Visibile negli annunci** per pubblicare. Da **Modifica** puoi
+   aggiornare l’annuncio, indicare che il prodotto è esaurito o ritirarlo.
 
-Su Vercel, configura come Sensitive `DAVVEROO_ADMIN_PASSWORD_HASH` (sale e hash
-esadecimali separati da `:`, derivati con scrypt: N=32768, r=8, p=3, sale di 32
-byte e risultato di 64 byte), `DAVVEROO_ADMIN_SESSION_KEY` (32 byte casuali
-esadecimali) e `DAVVEROO_SHOP_SERVICE_TOKEN` (lo stesso segreto del backend
-`STOREFRONT_ADMIN_TOKEN`). Un nuovo deploy carica le modifiche a queste variabili.
-La sessione amministratore scade dopo quattro ore. Il cambio password invalida
-le sessioni esistenti.
+Il catalogo conserva ricerca, preferiti, categorie e filtri. Gli annunci
+preesistenti di Davveroo usano il contatto `info@davveroo.it`. Da `/admin`
+l’amministratore può gestire categorie, caratteristiche, varianti e disponibilità.
+Gli ordini storici si possono consultare nell’area clienti e nel pannello
+amministratore.
 
-## Catalogo e filtri
+## Collaudo in locale
 
-- Da **Categorie**, crea reparti e sottocategorie. I prodotti già presenti
-  conservano la categoria precedente finché non ne assegni una nuova.
-- Nel prodotto puoi aggiungere marchio, destinatari e caratteristiche filtrabili
-  come materiale, memoria e compatibilità. Aggiungi più valori quando servono.
-- Attiva la gestione per varianti per vendere combinazioni come **Taglia M ·
-  Colore Blu**. Dai a ogni variante uno SKU distinto e una quantità. Il prezzo
-  della variante può ereditare quello del prodotto. Le varianti si possono
-  disattivare singolarmente. Le scorte si modificano in **Magazzino**.
-- Il catalogo pubblico mostra le categorie usate e combina i filtri di categoria,
-  marchio, destinatari, caratteristiche, prezzo e disponibilità. I filtri sulle
-  opzioni devono corrispondere alla stessa variante.
+Su Linux servono Node.js 22, MySQL 8 con `mysqld` nel `PATH`, `patch`, Playwright
+con Chromium e una copia del backend con le sue dipendenze installate. Dalla
+directory dello storefront esegui
 
-## Area clienti
+```sh
+node tests/run.mjs ../backend
+```
 
-Da **Area clienti** il cliente può attivare il proprio account tramite email,
-recuperare la password e consultare gli ordini effettuati dopo l’accesso. I dati
-del profilo, le sessioni e i riferimenti agli ordini sono salvati dal backend.
-Il negozio consente anche il checkout come ospite.
+Il percorso del backend è facoltativo e il valore predefinito è `../backend`.
+Se Playwright è installato separatamente, indica la directory `node_modules` con
+`NODE_PATH`. Per usare un eseguibile Chromium specifico imposta
+`CHROMIUM_EXECUTABLE_PATH`.
 
-Per avviare anche le funzioni API in locale, usa `vercel dev`. Il backend di
-produzione è l’origine configurata in `api/shop.mjs`.
+Il comando copia i moduli necessari in una directory temporanea e avvia MySQL
+su un socket privato senza rete. Usa la versione del backend che contiene
+la migrazione `20261219160000_storefront_marketplace`.
+Ogni gruppo di test usa un database nuovo con dati fittizi. Le prove coprono
+accesso DavverooPay, annunci, foto, offerte, ruoli, navigazione da tastiera,
+interruzioni di rete e migrazione con ordini precedenti. Le email di prova
+restano in memoria. Per contatti e offerte si controllano destinatario, oggetto
+e testo del link email. Alla fine il comando spegne MySQL e rimuove i file
+temporanei. Un errore restituisce un codice di uscita diverso da zero.
+
+## Backend e rilascio
+
+Il frontend e le API proxy sono distribuiti su Vercel. Il backend Express e
+MySQL si trovano nel progetto privato `davveroo-backend` su `api.davveroo.it`.
+Il rilascio del backend comprende l’accesso con le credenziali DavverooPay e
+la migrazione `20261219160000_storefront_marketplace`.
+Esegui `npx prisma migrate deploy` e `npx prisma generate` nel progetto backend,
+quindi riavvia l’API con il suo processo di rilascio. Distribuisci lo storefront dopo
+l’aggiornamento dell’API.
+
+Il proxy usa la variabile Vercel `DAVVEROO_SHOP_SERVICE_TOKEN`, con lo stesso
+valore di `STOREFRONT_ADMIN_TOKEN` nel backend. Le credenziali venditore vengono
+verificate dall’endpoint DavverooPay `/api/business/password/login`. Per
+l’amministrazione servono anche `DAVVEROO_ADMIN_PASSWORD_HASH` e
+`DAVVEROO_ADMIN_SESSION_KEY`. Configura queste variabili come Sensitive.
+Il valore di `DAVVEROO_ADMIN_PASSWORD_HASH` contiene sale e hash esadecimali
+separati da `:` (scrypt con N=32768, r=8, p=3, sale di 32 byte e risultato
+di 64 byte). La chiave sessione contiene 32 byte casuali in esadecimale.
+
+Con `vercel dev` le funzioni API usano il backend pubblico configurato in
+`api/shop.mjs`. Per i collaudi con dati fittizi usa `tests/run.mjs`.
