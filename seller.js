@@ -205,6 +205,7 @@ export async function renderSeller(main, reloadCatalog) {
 
   function show(dashboard, notice) {
     if (!content.isConnected) return;
+    window.dispatchEvent(new CustomEvent("roo-seller", { detail: dashboard?.business ? { id: dashboard.business.id, name: dashboard.business.name } : null }));
     content.innerHTML = dashboard ? listingsView(dashboard) : loginView();
     if (notice) {
       feedback(content, notice);

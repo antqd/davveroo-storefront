@@ -1,0 +1,330 @@
+.roo-widget {
+  --roo-ink: #1b2840;
+  --roo-muted: #526179;
+  --roo-accent: #244eaa;
+  --roo-slide: 430ms cubic-bezier(.22, 1, .36, 1);
+  position: fixed;
+  z-index: 60;
+  top: 50%;
+  right: 0;
+  width: 0;
+  height: 0;
+  color: var(--roo-ink);
+  text-align: left;
+}
+
+.roo-stage {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.roo-visual {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: grid;
+  width: 9.5rem;
+  height: 12.5rem;
+  place-items: center;
+  transform: translate(35%, -50%) rotate(-9deg);
+  transition: transform var(--roo-slide);
+  filter: drop-shadow(0 8px 10px #152b4c26);
+}
+
+.roo-widget[data-revealed="true"] .roo-visual {
+  transform: translate(-8%, -50%) rotate(0);
+}
+
+.roo-avatar {
+  position: absolute;
+  inset: 0;
+}
+
+.roo-avatar canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.roo-avatar-fallback {
+  width: 3.75rem;
+  height: 3.75rem;
+  color: #35558f;
+  transform: translateX(-10%);
+}
+
+.roo-visual:has(.roo-avatar[data-ready="true"]) .roo-avatar-fallback {
+  visibility: hidden;
+}
+
+.roo-trigger {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5rem;
+  height: 7rem;
+  padding: 0;
+  border: 0;
+  border-radius: 2rem 0 0 2rem;
+  background: transparent;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.roo-widget[data-revealed="true"] .roo-trigger {
+  width: 10rem;
+  height: 12.5rem;
+}
+
+.roo-invitation {
+  position: absolute;
+  right: 3.65rem;
+  bottom: 1.65rem;
+  width: max-content;
+  max-width: calc(100vw - 5rem);
+  padding: .4rem .7rem;
+  border: 1px solid #e0e7f1;
+  border-radius: .85rem .85rem .15rem .85rem;
+  background: #fff;
+  color: var(--roo-ink);
+  box-shadow: 0 4px 16px #192c4b14;
+  font-size: .8125rem;
+  font-weight: 650;
+  pointer-events: none;
+  animation: roo-invitation-in 220ms ease-out both;
+}
+
+@keyframes roo-invitation-in {
+  from { opacity: 0; transform: translate(.3rem, .2rem); }
+  to { opacity: 1; transform: translate(0); }
+}
+
+.roo-panel {
+  position: absolute;
+  top: 0;
+  right: 10rem;
+  display: flex;
+  width: min(22.5rem, calc(100vw - 11rem));
+  max-height: min(32rem, calc(100vh - 2rem));
+  max-height: min(32rem, calc(100dvh - 2rem));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dfe5ef;
+  border-radius: 1.35rem;
+  background: #fff;
+  box-shadow: 0 18px 56px #192c4b26, 0 2px 6px #192c4b0d;
+  transform: translateY(-50%);
+  animation: roo-panel-in 220ms ease-out both;
+}
+
+@keyframes roo-panel-in {
+  from { opacity: 0; transform: translate(.6rem, -50%); }
+  to { opacity: 1; transform: translate(0, -50%); }
+}
+
+.roo-header {
+  position: relative;
+  flex: none;
+  min-height: 4.4rem;
+  padding: .8rem 6.1rem .75rem 1rem;
+  border-bottom: 1px solid #e8ecf3;
+}
+
+.roo-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.35;
+  font-weight: 750;
+}
+
+.roo-header p {
+  margin: .15rem 0 0;
+  color: var(--roo-muted);
+  font-size: .8125rem;
+}
+
+.roo-header-actions {
+  position: absolute;
+  top: .55rem;
+  right: .6rem;
+  display: flex;
+}
+
+.roo-icon-button,
+.roo-send {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: .75rem;
+  cursor: pointer;
+}
+
+.roo-icon-button {
+  background: transparent;
+  color: var(--roo-muted);
+}
+
+.roo-icon-button:hover,
+.roo-icon-button[aria-pressed="true"] {
+  background: #edf2fb;
+  color: var(--roo-accent);
+}
+
+.roo-log {
+  display: flex;
+  min-height: 3.4rem;
+  max-height: 17rem;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .6rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .9rem 1rem;
+}
+
+.roo-message {
+  max-width: 94%;
+  flex: none;
+  margin: 0;
+  padding: .6rem .75rem;
+  border-radius: .85rem;
+  background: #f0f3f8;
+  font-size: .9375rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.roo-message[data-role="user"] {
+  align-self: flex-end;
+  background: var(--roo-accent);
+  color: #fff;
+}
+
+.roo-message-link {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: .4rem;
+  margin-top: .5rem;
+  color: var(--roo-accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.roo-message-pending,
+.roo-notice {
+  color: var(--roo-muted);
+}
+
+.roo-suggestions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: .35rem;
+  padding: 0 1rem .8rem;
+}
+
+.roo-suggestions button {
+  min-height: 2.25rem;
+  padding: .35rem .7rem;
+  border: 1px solid #dce3f0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--roo-accent);
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.roo-suggestions button:hover {
+  background: #f0f4fc;
+}
+
+.roo-notice {
+  margin: 0;
+  padding: 0 1rem .5rem;
+  font-size: .875rem;
+}
+
+.roo-form {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .2rem;
+  padding: .5rem .65rem;
+  border-top: 1px solid #e8ecf3;
+}
+
+.roo-form input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  padding: .6rem .35rem;
+  border: 0;
+  background: transparent;
+  color: var(--roo-ink);
+  font-size: 1rem;
+}
+
+.roo-send {
+  background: var(--roo-accent);
+  color: #fff;
+}
+
+.roo-send:disabled {
+  background: #f0f3f8;
+  color: #67758d;
+  cursor: default;
+}
+
+.roo-widget :focus-visible {
+  outline: 2px solid #3971de;
+  outline-offset: -2px;
+}
+
+@media (max-width: 600px) {
+  .roo-visual {
+    width: 7.25rem;
+    height: 9.5rem;
+  }
+
+  .roo-trigger {
+    width: 3.5rem;
+    height: 5.5rem;
+  }
+
+  .roo-invitation {
+    right: 2.8rem;
+    bottom: 1.35rem;
+  }
+
+  .roo-widget[data-revealed="true"] .roo-trigger {
+    width: 7.75rem;
+    height: 9.5rem;
+  }
+
+  .roo-widget[data-open="true"] .roo-visual {
+    transform: translate(32%, -50%);
+  }
+
+  .roo-widget[data-open="true"] .roo-trigger {
+    width: 2.75rem;
+  }
+
+  .roo-panel {
+    right: 2.65rem;
+    width: min(22.5rem, calc(100vw - 3.4rem));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roo-visual { transition: none; }
+  .roo-panel, .roo-invitation { animation: none; }
+}
