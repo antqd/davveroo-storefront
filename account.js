@@ -1,3 +1,4 @@
+import { orderProgress } from "./marketplace-flow.js";
 const currency = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const date = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeZone: 'Europe/Rome' });
 const escape = value => String(value).replace(/[&<>"']/g, char => ({
@@ -69,14 +70,21 @@ function authView(path, params) {
 }
 
 function orderCard(order) {
-  const tracking = order.tracking ? '<p>Tracking: <code>' + escape(order.tracking) + '</code></p>' : '';
+  const tracking = order.tracking
+    ? '<div class="order-tracking-box"><strong>Codice di tracciamento</strong><code>' + escape(order.tracking) +
+      '</code><small>Codice registrato nell’ordine storico. Non indica automaticamente l’avvenuta consegna.</small></div>'
+    : '<div class="order-tracking-box"><strong>Tracciamento</strong><small>Non è presente un codice di spedizione per questo ordine.</small></div>';
   const items = order.items.map(item => '<li><span>' + item.quantity + ' × ' + escape(item.name) +
     '</span><strong>' + cash(item.price * item.quantity) + '</strong></li>').join('');
+  const steps = orderProgress(order.status).map(step =>
+    '<li data-step-state="' + step.state + '"' + (step.state === 'current' ? ' aria-current="step"' : '') +
+    '><span class="order-step-dot" aria-hidden="true">' + (step.state === 'complete' ? '✓' : step.state === 'current' ? '●' : '○') +
+    '</span><span>' + step.label + '</span></li>').join('');
   return '<details class="account-order"><summary><span><strong>' + cash(order.amount) + '</strong><small>' +
     date.format(new Date(order.createdAt)) + '</small></span><span class="account-order-status">' +
-    paidStatuses[order.status] + '</span></summary><div class="account-order-detail"><p>Numero ordine: <code>' +
-    escape(order.reference) + '</code></p><ul>' + items + '</ul><p>Spedizione: ' + cash(order.shippingPrice) + '</p>' +
-    tracking + '</div></details>';
+    (paidStatuses[order.status] ?? 'Stato non disponibile') + '</span></summary><div class="account-order-detail"><p>Numero ordine: <code>' +
+    escape(order.reference) + '</code></p><ol class="order-timeline" aria-label="Stato ordine">' + steps + '</ol>' +
+    '<ul>' + items + '</ul><p>Spedizione: ' + cash(order.shippingPrice) + '</p>' + tracking + '</div></details>';
 }
 
 function profileView(page, state) {
@@ -95,7 +103,7 @@ function profileView(page, state) {
     '<p class="account-feedback" data-account-feedback role="status"></p><div class="account-grid">' +
     '<section class="account-panel"><h2>Profilo</h2><p class="account-email">' + escape(customer.email) + '</p>' +
     '<form method="post" data-account-action="profile">' + nameField(customer.name) + '<button class="btn" type="submit">Salva profilo</button></form></section>' +
-    '<section class="account-panel"><h2>Ordini precedenti</h2>' + orders +
+    '<section class="account-panel"><h2>I miei acquisti</h2><p class="muted">Ordini precedenti e stato di spedizione registrato.</p>' + orders +
     '<div class="account-pages">' + previous + next + '</div></section></div></div>';
 }
 

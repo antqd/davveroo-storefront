@@ -85,3 +85,35 @@ autorizzata: login con email e codice, bozza, foto, pubblicazione controllata,
 contatto giusto, ritiro e isolamento da una seconda attività. Nessun incasso
 è necessario per questo collaudo. Test indipendenti dei proxy e dei contatti:
 `node --test tests/check-storefront-release.mjs`.
+
+## Percorso acquisto e contatto
+
+La scheda annuncio organizza prezzo, disponibilità e identità del venditore
+accanto ad azioni di contatto/offerta. I due moduli compongono una bozza email
+indirizzata al venditore verificato dal catalogo; non esiste ancora un inbox o
+una chat interna. Nessun invio automatico viene effettuato e nessuna offerta
+costituisce un ordine. Il riepilogo acquisto è chiaramente un'anteprima, con
+spedizione e totale non calcolati e pagamento disattivato. Gli ordini storici
+mostrano soltanto lo stato e l'eventuale codice di tracciamento registrati.
+
+Per completare il flusso marketplace, coordinare il backend:
+- Rilasciare e verificare la migrazione marketplace, l'identità venditore e il
+  servizio annunci, prima di consentire nuove pubblicazioni reali.
+- Conversazioni e messaggi persistenti: ID cliente e attività derivati dalle
+  rispettive sessioni, isolamento in lettura/scrittura, notifiche, rate limit,
+  segnalazioni e moderazione. Offerte persistenti con prezzo in centesimi,
+  variante, disponibilità, scadenza, accettazione/rifiuto e idempotenza.
+- Ordini e checkout: preventivo del totale calcolato sul server, scorte
+  atomiche, attività destinataria verificata, autorizzazione del modello
+  Stripe Connect, webhook firmati e idempotenti, riconciliazione/rimborsi.
+  Nessun fallback verso la piattaforma per un destinatario non valido.
+- Consegna/ritiro: costo e modalità confermati prima del pagamento, corriere
+  e codice tracking, eventi di spedizione affidabili, consegna confermata,
+  assistenza e contestazioni. Un codice tracking non prova la consegna.
+- Qualunque protezione acquisti, ritenzione fondi o rilascio dopo consegna
+  richiede una soluzione e condizioni approvate; non presentarla come attiva
+  sulla base del solo checkout.
+- Aggiungere collaudi con due account, un annuncio vero autorizzato e ambiente
+  di pagamento test, poi attivare il flusso reale solo dopo esito positivo.
+
+Test puntuali senza DB: `node --test tests/check-marketplace-flow.mjs tests/check-storefront-release.mjs`.

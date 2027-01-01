@@ -1,6 +1,7 @@
 import { refreshAccount, renderAccount } from "./account.js";
 import { renderSeller } from "./seller.js";
 import { catalogView, offers, shownPrice, variantLabel, listingSeller } from "./shop-filters.js";
+import { bindMarketplaceDialogs, contactDialog, purchasePreview } from "./marketplace-flow.js";
 
 const $ = selector => document.querySelector(selector);
 const currency = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
@@ -240,25 +241,48 @@ function detail(product, params) {
   const seller = listingSeller(product);
   const subject = product.name + (selection?.id ? ' · ' + variantLabel(selection) : '');
   const email = 'mailto:' + encodeURIComponent(seller?.email ?? '').replace(/%40/g, '@') + '?subject=';
-  const contact = !product.isDemo && inStock && seller?.email
-    ? '<a class="btn" href="' + esc(email + encodeURIComponent('Annuncio Davveroo: ' + subject)) +
-      '">Contatta il venditore</a><a class="btn outline" href="' +
+  const availableContact = !product.isDemo && inStock && seller?.email;
+  const contact = availableContact
+    ? '<a class="btn" data-contact-kind="message" aria-haspopup="dialog" href="' + esc(email + encodeURIComponent('Annuncio Davveroo: ' + subject)) +
+      '">Contatta il venditore</a><a class="btn outline" data-contact-kind="offer" aria-haspopup="dialog" href="' +
       esc(email + encodeURIComponent('Offerta per ' + subject) +
         '&body=' + encodeURIComponent('Ciao, ti propongo € ')) + '">Fai un’offerta</a>' : '';
-  const sellerDetails = product.isDemo ? '' : seller
-    ? '<p class="seller-contact"><strong>' + esc(seller.name) + '</strong>' +
-      (contact ? '<br>Concorda prezzo, consegna e pagamento direttamente con il venditore.' : '') + '</p>'
+  const sellerDetails = product.isDemo ? '<div class="flow-seller"><span class="flow-avatar" aria-hidden="true">D</span><div><strong>Annuncio dimostrativo</strong><small>Nessun venditore reale collegato</small></div></div>' : seller
+    ? '<div class="flow-seller seller-contact"><span class="flow-avatar" aria-hidden="true">' + esc(seller.name.slice(0, 1).toUpperCase()) + '</span><div><strong>' + esc(seller.name) + '</strong>' +
+      '<small>' + (availableContact ? 'Concorda prezzo, consegna e pagamento direttamente con il venditore.' : 'Annuncio non disponibile al momento.') + '</small></div></div>'
     : '<p class="muted" role="status">Contatto del venditore non ancora disponibile. Riprova più tardi.</p>';
-  return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="' + esc(category) + '">← ' +
-    esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' + esc(product.description) + '</p>' + features +
-    '<strong class="price-lg">' + displayed + '</strong>' + options + '<p class="' +
-    (product.isDemo ? 'demo-note' : 'muted') + '">' + status + '</p>' + sellerDetails + '<div class="product-actions">' + contact +
-    '<button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
+  const purchase = '<section class="flow-purchase" aria-label="Acquisto e spedizione"><div class="flow-purchase-title"><h2>Acquisto e spedizione</h2><span class="flow-label">Non attivo</span></div>' +
+    '<p>Per ora gli acquisti si concordano direttamente con il venditore. Pagamento integrato e tracciamento per i nuovi annunci non sono ancora disponibili.</p>' +
+    '<button class="btn flow-full flow-buy-disabled" type="button" disabled>Acquista online</button>' +
+    '<button class="btn outline flow-full" type="button" data-purchase-preview aria-haspopup="dialog">Vedi il percorso acquisto</button>' +
+    '<a class="text-link flow-order-link" href="#/account">I miei ordini e tracciamento</a></section>';
+  const favorite = '<button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
     favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
-      'Salva nei preferiti') + '</button></div>' +
-    (product.isDemo ? '' : '<p><a class="text-link" href="mailto:info@davveroo.it?subject=' +
-      esc(encodeURIComponent('Segnalazione annuncio Davveroo #' + product.id)) +
-      '">Segnala questo annuncio</a></p>') + '</div></div>';
+      'Salva nei preferiti') + '</button>';
+  const report = product.isDemo ? '' : '<p><a class="text-link" href="mailto:info@davveroo.it?subject=' +
+    esc(encodeURIComponent('Segnalazione annuncio Davveroo #' + product.id)) + '">Segnala questo annuncio</a></p>';
+  return '<article class="wrap product-detail marketplace-detail"><div class="listing-heading"><a class="text-link" href="' + esc(category) + '">← ' +
+    esc(product.category) + '</a><div class="listing-title"><h1>' + esc(product.name) + '</h1><span class="listing-id">Annuncio #' + product.id + '</span></div></div>' +
+    '<div class="listing-media">' + tile(product) + '</div>' +
+    '<aside class="listing-sidebar"><div class="listing-action-card"><p class="eyebrow">Prezzo richiesto</p><strong class="price-lg">' + displayed + '</strong>' +
+    options + '<p class="' + (product.isDemo ? 'demo-note' : 'listing-status') + '">' + status + '</p>' + sellerDetails +
+    '<div class="product-actions">' + contact + favorite + '</div>' +
+    (product.isDemo ? '<p class="flow-muted">Contatto e offerta disponibili soltanto per annunci reali.</p>' : '') + purchase + '</div></aside>' +
+    '<div class="listing-copy"><section class="listing-description"><h2>Descrizione</h2><p>' + esc(product.description || 'Nessuna descrizione inserita.') + '</p></section>' +
+    (features ? '<section class="listing-description"><h2>Caratteristiche</h2>' + features + '</section>' : '') +
+    '<section class="listing-description"><h2>Consegna e ritiro</h2><p>Modalità e eventuali costi da concordare con il venditore. Non sono ancora previsti corrieri integrati.</p></section>' +
+    report + '</div>' + (availableContact ? contactDialog(product, subject, displayed) : '') + purchasePreview(product, displayed) + '</article>';
+}
+
+function connectProductDialogs(product, params) {
+  const variants = offers(product);
+  const requested = Number(params.get("variant"));
+  const selection = product.usesVariants ? variants.find(variant => variant.id === requested) ??
+    (!requested && variants.length === 1 ? variants[0] : null) : variants[0];
+  const basePrice = shownPrice(product);
+  const displayed = selection ? cash(selection.price) : (basePrice.range ? 'Da ' : '') + cash(basePrice.value);
+  const subject = product.name + (selection?.id ? ' · ' + variantLabel(selection) : '');
+  bindMarketplaceDialogs(main, product, subject, displayed);
 }
 
 function currentRoute() {
@@ -411,6 +435,7 @@ function render() {
   } else {
     const product = path.startsWith("/product/") && store.byId.get(Number(path.slice(9)));
     main.innerHTML = product ? detail(product, params) : pageHead("Pagina non trovata");
+    if (product) connectProductDialogs(product, params);
   }
   $("#sort")?.addEventListener("change", event => {
     params.set("sort", event.target.value);
