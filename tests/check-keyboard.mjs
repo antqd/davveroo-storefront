@@ -34,7 +34,7 @@ await site.run({
     await page.locator('[name=email]').focus();
     await page.keyboard.type(site.businessEmail);
     await key('Tab');
-    await page.keyboard.type(site.password);
+    await page.keyboard.type(site.activityCode());
     await key('Enter');
     const form = page.locator('form[data-action=save]');
     await form.waitFor();

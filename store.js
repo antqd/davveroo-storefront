@@ -1,6 +1,6 @@
 import { refreshAccount, renderAccount } from "./account.js";
 import { renderSeller } from "./seller.js";
-import { catalogView, offers, shownPrice, variantLabel } from "./shop-filters.js";
+import { catalogView, offers, shownPrice, variantLabel, listingSeller } from "./shop-filters.js";
 
 const $ = selector => document.querySelector(selector);
 const currency = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
@@ -82,6 +82,7 @@ function home() {
     '<h1>Tutto quello<br>che cerchi.<span>Davveroo.</span></h1><p>Dalla tecnologia per la tua scrivania agli accessori per la casa.</p>' +
     '<a class="btn light" href="#/shop">Esplora gli annunci <span>↗</span></a></div></div></section>' +
     '<section class="wrap section"><div class="section-head"><h2>Annunci in evidenza</h2></div>' +
+    (featured.length && store.products.every(product => product.isDemo) ? '<p class="demo-note">Catalogo dimostrativo: gli annunci reali non sono ancora disponibili.</p>' : '') +
     (featured.length ? grid(featured) : '<p>Al momento non ci sono annunci.</p>') + '</section>';
 }
 
@@ -169,7 +170,9 @@ function shop(params) {
     '<span>' + results.length + (results.length === 1 ? ' annuncio' : ' annunci') + '</span><label>Ordina <select id="sort">' +
     [["new", "Novità"], ["asc", "Prezzo crescente"], ["desc", "Prezzo decrescente"]].map(([value, name]) =>
       '<option value="' + value + '" ' + (sort === value ? 'selected' : '') + '>' + name + '</option>').join("") +
-    '</select></label></div>' + activeFacets(params, view) + (results.length ? grid(results) : '<div class="empty"><h2>Nessun annuncio trovato</h2>' +
+    '</select></label></div>' + activeFacets(params, view) +
+    (store.products.length && store.products.every(product => product.isDemo) ? '<p class="demo-note">Catalogo dimostrativo: gli annunci reali non sono ancora disponibili.</p>' : '') +
+    (results.length ? grid(results) : '<div class="empty"><h2>Nessun annuncio trovato</h2>' +
     '<a class="btn outline" href="#/shop">Mostra tutto</a></div>') + '</section></div>';
 }
 
@@ -234,23 +237,28 @@ function detail(product, params) {
   const features = details.length ? '<dl class="product-specifications">' + details.map(([name, value]) =>
     '<div><dt>' + esc(name) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '';
   const status = product.isDemo ? 'Annuncio dimostrativo.' : inStock ? 'Disponibile' : 'Non disponibile';
-  const seller = product.seller ?? { name: 'Davveroo', email: 'info@davveroo.it' };
+  const seller = listingSeller(product);
   const subject = product.name + (selection?.id ? ' · ' + variantLabel(selection) : '');
-  const email = 'mailto:' + encodeURIComponent(seller.email ?? '').replace(/%40/g, '@') + '?subject=';
-  const contact = !product.isDemo && inStock && seller.email
+  const email = 'mailto:' + encodeURIComponent(seller?.email ?? '').replace(/%40/g, '@') + '?subject=';
+  const contact = !product.isDemo && inStock && seller?.email
     ? '<a class="btn" href="' + esc(email + encodeURIComponent('Annuncio Davveroo: ' + subject)) +
       '">Contatta il venditore</a><a class="btn outline" href="' +
       esc(email + encodeURIComponent('Offerta per ' + subject) +
         '&body=' + encodeURIComponent('Ciao, ti propongo € ')) + '">Fai un’offerta</a>' : '';
-  const sellerDetails = product.isDemo ? '' : '<p class="seller-contact"><strong>' + esc(seller.name) + '</strong>' +
-    (contact ? '<br>Concorda prezzo, consegna e pagamento direttamente con il venditore.' : '') + '</p>';
+  const sellerDetails = product.isDemo ? '' : seller
+    ? '<p class="seller-contact"><strong>' + esc(seller.name) + '</strong>' +
+      (contact ? '<br>Concorda prezzo, consegna e pagamento direttamente con il venditore.' : '') + '</p>'
+    : '<p class="muted" role="status">Contatto del venditore non ancora disponibile. Riprova più tardi.</p>';
   return '<div class="wrap product-detail">' + tile(product) + '<div><a class="text-link" href="' + esc(category) + '">← ' +
     esc(product.category) + '</a><h1>' + esc(product.name) + '</h1><p>' + esc(product.description) + '</p>' + features +
     '<strong class="price-lg">' + displayed + '</strong>' + options + '<p class="' +
     (product.isDemo ? 'demo-note' : 'muted') + '">' + status + '</p>' + sellerDetails + '<div class="product-actions">' + contact +
     '<button class="btn outline" data-favorite="' + product.id + '" aria-pressed="' +
     favorites.has(product.id) + '">' + (favorites.has(product.id) ? 'Rimuovi dai preferiti' :
-      'Salva nei preferiti') + '</button></div></div></div>';
+      'Salva nei preferiti') + '</button></div>' +
+    (product.isDemo ? '' : '<p><a class="text-link" href="mailto:info@davveroo.it?subject=' +
+      esc(encodeURIComponent('Segnalazione annuncio Davveroo #' + product.id)) +
+      '">Segnala questo annuncio</a></p>') + '</div></div>';
 }
 
 function currentRoute() {

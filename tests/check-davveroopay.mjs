@@ -50,7 +50,7 @@ await site.run({
     await site.open(page, '/account');
     await page.getByRole('link', { name: /Accedi con DavverooPay/ }).click();
     await page.getByLabel('Email dell’attività').fill(site.businessEmail);
-    await page.getByLabel('Password o token DavverooPay').fill(shortCode);
+    await page.getByLabel('Codice attività').fill(shortCode);
     await page.getByRole('button', { name: 'Accedi', exact: true }).click();
     await site.fillListing(page, 'Bozza con accesso DavverooPay');
     await page.locator('[name=active]').uncheck();
@@ -130,7 +130,7 @@ await site.run({
         : local(url, opts);
       await site.open(page, '/vendi');
       await page.getByLabel('Email dell’attività').fill(site.businessEmail);
-      await page.getByLabel('Password o token DavverooPay').fill(site.password);
+      await page.getByLabel('Codice attività').fill(site.activityCode());
       await page.locator('[data-action=login] button').click();
       await page.getByText('Accesso effettuato con DavverooPay').waitFor();
       await page.reload({ waitUntil: 'networkidle' });

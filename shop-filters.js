@@ -158,3 +158,15 @@ export function catalogView(products, categories, params) {
     legacy: [...legacy].sort(compareLabels),
   };
 }
+
+
+// A missing seller field means the catalog API has not confirmed the
+// listing owner. Only an explicit null identifies a legacy Davveroo listing.
+export function listingSeller(product) {
+  if (!product || product.isDemo || !Object.hasOwn(product, 'seller')) return null;
+  if (product.seller === null) return { name: 'Davveroo', email: 'info@davveroo.it' };
+  const { name, email } = product.seller ?? {};
+  if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' ||
+      !/^[^\s@,;<>?&#]+@[^\s@,;<>?&#]+\.[^\s@,;<>?&#]+$/.test(email)) return null;
+  return { name: name.trim(), email };
+}

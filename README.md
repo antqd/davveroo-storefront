@@ -6,9 +6,8 @@ concordano direttamente con il venditore.
 
 ## Pubblicare un annuncio
 
-1. Apri **Pubblica annuncio** e inserisci l’email dell’attività e la password
-   o il token che usi su DavverooPay. Se l’email è condivisa da più attività,
-   inserisci anche l’ID attività.
+1. Apri **Pubblica annuncio** e inserisci l’email dell’attività e il codice
+   attività (token) che usi su DavverooPay.
 2. Inserisci titolo, descrizione, categoria, prezzo richiesto ed email pubblica
    per i contatti. Puoi caricare una foto JPEG, PNG o WebP fino a 20 MB.
 3. Salva con **Visibile negli annunci** per pubblicare. Da **Modifica** puoi
@@ -60,8 +59,9 @@ dell’attività verificata da DavverooPay e consente di riprovare o uscire.
 
 Il proxy usa la variabile Vercel `DAVVEROO_SHOP_SERVICE_TOKEN`, con lo stesso
 valore di `STOREFRONT_ADMIN_TOKEN` nel backend. Le credenziali venditore vengono
-verificate dagli endpoint DavverooPay `/api/business/password/login` e
-`/api/business/token/login`. Per i token viene controllata la corrispondenza
+verificate dal normale endpoint DavverooPay `/api/business/token/login`.
+Il vecchio formato della richiesta resta compatibile per le schede già aperte.
+Per i token viene controllata la corrispondenza
 con l’email registrata dell’attività o del titolare. Per
 l’amministrazione servono anche `DAVVEROO_ADMIN_PASSWORD_HASH` e
 `DAVVEROO_ADMIN_SESSION_KEY`. Configura queste variabili come Sensitive.
@@ -71,3 +71,17 @@ di 64 byte). La chiave sessione contiene 32 byte casuali in esadecimale.
 
 Con `vercel dev` le funzioni API usano il backend pubblico configurato in
 `api/shop.mjs`. Per i collaudi con dati fittizi usa `tests/run.mjs`.
+
+### Verifica prima di pubblicare il marketplace
+
+Il catalogo di produzione deve includere il campo `seller` per ogni prodotto:
+oggetto con nome e indirizzo per gli annunci degli esercenti, `null` esplicito
+per i prodotti storici Davveroo. Un campo assente non deve essere interpretato
+come un annuncio Davveroo: in quel caso il contatto è non disponibile.
+
+Verificare il rilascio del modulo storefront e la migrazione sul server,
+senza modificare gli altri flussi DavverooPay. Collaudare con un'attività
+autorizzata: login con email e codice, bozza, foto, pubblicazione controllata,
+contatto giusto, ritiro e isolamento da una seconda attività. Nessun incasso
+è necessario per questo collaudo. Test indipendenti dei proxy e dei contatti:
+`node --test tests/check-storefront-release.mjs`.

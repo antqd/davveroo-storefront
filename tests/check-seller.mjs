@@ -29,7 +29,7 @@ await site.run({
     await site.open(page, '/vendi');
     const login = page.locator('[data-action="login"]');
     await login.locator('[name=email]').fill(site.first.contact_email);
-    await login.locator('[name=password]').fill('Pass-errata-di-prova');
+    await login.locator('[name=token]').fill('Pass-errata-di-prova');
     await login.locator('button').click();
     await page.locator('.account-feedback.is-error').waitFor();
     assert.ok((await page.locator('.account-feedback').innerText()).includes('Verifica email'));
@@ -209,7 +209,7 @@ await site.run({
     await site.fillListing(page, 'Negozio sbagliato');
     await separate.locator('form[data-action=logout] button').click();
     await separate.locator('form[data-action=login]').waitFor();
-    await site.signInSeller(separate, site.second, true);
+    await site.signInSeller(separate, site.second);
     await separate.close();
     if ((await form().count()) && (await field('name').inputValue()) === 'Negozio sbagliato') {
       await form().locator('[type=submit]').click();

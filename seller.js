@@ -21,15 +21,14 @@ async function request(action, body) {
 function loginView() {
   return `<section class="account-panel account-auth">
     <h1>Vendi su Davveroo</h1>
-    <p>Accedi con le credenziali della tua attività DavverooPay per pubblicare annunci.</p>
+    <p>Accedi con l’email e il codice attività che usi su DavverooPay per pubblicare annunci.</p>
     <form method="post" class="seller-form" data-action="login">
       <label>Email dell’attività<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>Password o token DavverooPay<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
-      <label>ID attività (se la stessa email è usata da più attività)<input name="businessId" inputmode="numeric" pattern="[1-9][0-9]{0,9}"></label>
+      <label>Codice attività<input name="token" type="password" autocomplete="off" maxlength="256" required></label>
       <button class="btn" type="submit">Accedi</button>
     </form>
     <p class="account-feedback" data-seller-feedback role="status"></p>
-    <a class="account-text-link" href="https://www.davveroopay.it/portal/login">Recupera la password su DavverooPay</a>
+    <a class="account-text-link" href="mailto:info@davveroo.it">Hai bisogno del codice attività? Contatta l’assistenza</a>
   </section>`;
 }
 

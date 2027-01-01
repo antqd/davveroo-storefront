@@ -32,13 +32,23 @@ export async function sellerLogin({ email, password, businessId }) {
     if (login.status !== 401) return login;
   }
 
+  return sellerCodeLogin({ email: address, token: password, businessId, legacy: true });
+}
+
+// The current seller form uses exactly the DavverooPay activity-code path.
+// Do not try the password endpoint first for long activity tokens.
+export async function sellerCodeLogin({ email, token, businessId, legacy = false }) {
+  const address = email.trim().toLowerCase();
+  const code = token.trim();
+  const invalid = () => reply({ error: 'Credenziali non valide.' }, 401);
+  if (!address || !code) return invalid();
+
   const login = await backendRequest('/api/business/token/login', {
-    method: 'POST', body: { token: password.trim() },
+    method: 'POST', body: legacy ? { token: code } : { token: code, email: address },
   });
   if (!login.ok) return login;
   const result = await login.json();
-  // The token API can echo a caller-supplied email. Only use addresses
-  // registered on the business or its owner's account.
+  // Never treat the caller-supplied/echoed session email as an identity check.
   if (!result?.ok || !Number.isSafeInteger(result.business_id) || result.business_id <= 0 ||
       (businessId && Number(businessId) !== result.business_id)) return invalid();
   const matches = [result.business_email, result.owner_email].some(value =>

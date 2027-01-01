@@ -94,6 +94,14 @@ function productLabel(product) {
   meta.className = 'product-table-meta';
   meta.textContent = [product.brand, categoryTree(categories).label(product.categoryId) || product.category].filter(Boolean).join(' · ');
   label.append(name, meta);
+  if (!product.isDemo) {
+    const owner = document.createElement('small');
+    owner.className = 'product-table-meta';
+    owner.textContent = product.seller?.name ? 'Venditore: ' + product.seller.name
+      : product.seller === null ? 'Venditore: Davveroo'
+      : 'Venditore non ancora identificato';
+    label.append(owner);
+  }
   return label;
 }
 
@@ -150,9 +158,11 @@ function renderProducts() {
       if (!tree.contains(id, category)) return false;
     }
     if (visibility === 'demo' && !product.isDemo) return false;
+    if (visibility === 'real' && product.isDemo) return false;
+    if (visibility === 'seller' && (!product.seller?.name || product.isDemo)) return false;
     if (visibility === 'live' && !product.active) return false;
     if (visibility === 'draft' && product.active) return false;
-    const text = [product.sku, product.name, product.brand, product.category, ...product.variants.map(item => item.sku)].join(' ');
+    const text = [product.sku, product.name, product.brand, product.category, product.seller?.name, ...product.variants.map(item => item.sku)].join(' ');
     return !search || catalogSearchKey(text).includes(search);
   });
   for (const product of filtered) showProduct(product);

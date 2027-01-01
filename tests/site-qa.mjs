@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -34,6 +34,8 @@ process.env.DAVVEROO_ADMIN_PASSWORD_HASH =
   scryptSync(adminPassword, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }).toString('hex');
 process.env.DAVVEROO_ADMIN_SESSION_KEY = randomBytes(32).toString('hex');
 export const password = 'Fixture-only-Password-34972';
+const activityCodes = new Map();
+export const activityCode = (activity = first) => activityCodes.get(activity.id);
 export const guestEmail = 'cliente-fixture@example.org';
 export const businessEmail = 'attivita-rossi@example.org';
 export const contact = 'offerte+rossi@example.org';
@@ -57,6 +59,11 @@ export async function setup() {
     const store = await prisma.businesses.create({ data: { name, contact_email: email } });
     await prisma.business_password_credentials.create({
       data: { business_id: store.id, password_email: email, password_hash: await bcrypt.hash(password, 4) },
+    });
+    const code = 'fixture-' + randomBytes(24).toString('base64url');
+    activityCodes.set(store.id, code);
+    await prisma.business_api_tokens.create({
+      data: { business_id: store.id, label: 'Storefront fixture', token: createHash('sha256').update(code).digest('hex') },
     });
     return store;
   };
@@ -208,11 +215,10 @@ export async function open(page, path = '/') {
   await page.goto(url + '/#' + path);
   await page.waitForLoadState('networkidle');
 }
-export async function signInSeller(page, activity = first, withId = false) {
+export async function signInSeller(page, activity = first) {
   const form = page.locator('form[data-action="login"]');
   await form.locator('[name="email"]').fill(activity.contact_email);
-  await form.locator('[name="password"]').fill(password);
-  if (withId) await form.locator('[name="businessId"]').fill(String(activity.id));
+  await form.locator('[name="token"]').fill(activityCode(activity));
   await form.locator('button').click();
   await page.locator('form[data-action="save"]').waitFor();
 }

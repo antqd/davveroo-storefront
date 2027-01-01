@@ -86,9 +86,9 @@ const categoryForm = `<form id="category-form" hidden>
 </form>`;
 
 const productFilters = `<div class="admin-filters">
-  <label>Cerca prodotto<input type="search" id="filter-products" placeholder="Nome, SKU o marchio"></label>
+  <label>Cerca prodotto<input type="search" id="filter-products" placeholder="Nome, SKU, marchio o venditore"></label>
   <label>Categoria<select id="filter-category"><option value="">Tutte le categorie</option></select></label>
-  <label>Visibilità<select id="filter-visibility"><option value="">Tutti</option><option value="live">Pubblicati</option><option value="draft">Bozze</option><option value="demo">Demo</option></select></label>
+  <label>Visibilità<select id="filter-visibility"><option value="">Tutti</option><option value="live">Pubblicati</option><option value="draft">Bozze</option><option value="demo">Demo</option><option value="real">Annunci reali</option><option value="seller">Annunci dei venditori</option></select></label>
 </div>`;
 
 function dashboard(section) {

@@ -1,4 +1,4 @@
-import { businessProfile, readBody, reply, sellerLogin, shopRequest } from './shop.mjs';
+import { businessProfile, readBody, reply, sellerCodeLogin, sellerLogin, shopRequest } from './shop.mjs';
 
 const cookieName = '__Host-davveroo-seller';
 const jwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
@@ -71,13 +71,19 @@ export async function handle(request) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return reply({ error: 'Dati non validi.' }, 400);
   if (action === 'save') return sellerResponse(await shopSeller('', bearer, { method: 'POST', body: input }));
 
-  const { email, password, businessId } = input;
-  if (typeof email !== 'string' || email.length > 254 || typeof password !== 'string' || password.length > 256 ||
+  const { email, password, token: activityCode, businessId } = input;
+  const usesCode = Object.hasOwn(input, 'token');
+  const credential = usesCode ? activityCode : password;
+  if (typeof email !== 'string' || email.length > 254 || typeof credential !== 'string' || credential.length > 256 ||
+      (usesCode && (password !== undefined || businessId !== undefined)) ||
       (businessId != null && businessId !== '' && (typeof businessId !== 'string' || !/^[1-9]\d{0,9}$/.test(businessId)))) {
-    return reply({ error: 'Controlla le credenziali e l’ID attività.' }, 400);
+    return reply({ error: 'Controlla le credenziali dell’attività.' }, 400);
   }
-  const login = await sellerLogin({ email, password, businessId });
-  if (login.status === 401) return reply({ error: 'Verifica email, password o token e ID attività se richiesto.' }, 401);
+  // Existing open tabs can still use the old request shape during the rollout.
+  const login = usesCode
+    ? await sellerCodeLogin({ email, token: activityCode })
+    : await sellerLogin({ email, password, businessId });
+  if (login.status === 401) return reply({ error: usesCode ? 'Verifica email e codice attività.' : 'Verifica email, password o token e ID attività se richiesto.' }, 401);
   if (login.status === 429) return reply({ error: 'Troppi tentativi. Riprova tra poco.' }, 429);
   if (!login.ok) return reply({ error: 'Accesso DavverooPay temporaneamente indisponibile.' }, 502);
   const token = (await login.json())?.token;
