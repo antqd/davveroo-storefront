@@ -35,15 +35,14 @@ Se Playwright è installato separatamente, indica la directory `node_modules` co
 `CHROMIUM_EXECUTABLE_PATH`.
 
 Il comando copia i moduli necessari in una directory temporanea e avvia MySQL
-su un socket privato senza rete. Usa un checkout del backend con entrambe
-le migrazioni marketplace.
-Ogni gruppo di test usa un database nuovo con dati fittizi. Le prove coprono
-accesso DavverooPay, annunci, foto, offerte, ruoli, navigazione da tastiera,
-interruzioni di rete, entrambe le migrazioni con ordini precedenti e il
-flusso marketplace con Stripe simulato e webhook firmati. Le email di prova
-restano in memoria. Per contatti e offerte si controllano destinatario, oggetto
-e testo del link email. Alla fine il comando spegne MySQL e rimuove i file
-temporanei. Un errore restituisce un codice di uscita diverso da zero.
+su un socket privato senza rete. Usa il checkout del backend con le migrazioni
+marketplace applicate ai file di progetto. Ogni gruppo di test usa un database
+nuovo con dati fittizi. La suite di questo repository copre accesso DavverooPay,
+annunci, foto, ruoli, navigazione, interruzioni di rete e migrazione degli
+annunci con ordini precedenti. Le email di prova restano in memoria. Per
+contatti e offerte via email si controllano destinatario, oggetto e testo.
+La suite interna di rilascio copre anche le transazioni e i webhook Connect
+con Stripe simulato.
 
 ## Backend e rilascio
 
