@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { customerCookie, customerSession, readBody, reply, shopRequest } from './shop.mjs';
+import { marketplaceRequest } from '../marketplace-proxy.mjs';
 
 const actions = new Set(['register', 'activate', 'login', 'forgot', 'reset', 'logout', 'profile']);
 
@@ -12,6 +13,7 @@ async function handle(request) {
   const url = new URL(request.url);
   const action = url.searchParams.get('action') || 'session';
   const session = customerSession(request);
+  if (action === 'marketplace') return marketplaceRequest(request, url, { session });
 
   if (request.method === 'GET') {
     if (action === 'session') {

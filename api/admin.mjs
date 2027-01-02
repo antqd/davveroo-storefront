@@ -107,13 +107,23 @@ function dashboard(section) {
 
 const resources = {
   catalogo: '/products', categorie: '/categories', magazzino: '/products', ordini: '/orders',
+  marketplace: '/marketplace/orders',
 };
 
 async function adminData(request, url, authenticated) {
   if (!authenticated) return reply({ error: 'Sessione scaduta. Riapri il pannello per accedere.' }, 401);
   const section = url.searchParams.get('dati');
   if (!Object.hasOwn(resources, section)) return reply({ error: 'Sezione non valida.' }, 404);
-  if (request.method === 'GET') return shopRequest('/admin' + resources[section], { privateAccess: true });
+  if (request.method === 'GET') {
+    const query = new URLSearchParams();
+    if (section === 'marketplace') {
+      const page = url.searchParams.get('page') ?? '1';
+      if (!/^[1-9]\d{0,4}$/.test(page)) return reply({ error: 'Pagina non valida.' }, 400);
+      query.set('page', page);
+      if (url.searchParams.get('disputed') === 'true') query.set('disputed', 'true');
+    }
+    return shopRequest('/admin' + resources[section] + (query.size ? '?' + query : ''), { privateAccess: true });
+  }
   if (request.method !== 'POST') return reply({ error: 'Metodo non consentito.' }, 405);
   if (request.headers.get('origin') !== url.origin) return reply({ error: 'Richiesta non consentita.' }, 403);
   if (!request.headers.get('content-type')?.startsWith('application/json')) return reply({ error: 'Formato non valido.' }, 415);
@@ -126,6 +136,11 @@ async function adminData(request, url, authenticated) {
   if (section === 'ordini') {
     if (!/^[0-9a-f-]{36}$/.test(input.id ?? '')) return reply({ error: 'Ordine non valido.' }, 400);
     path += '/' + input.id;
+  }
+  if (section === 'marketplace') {
+    if (typeof input.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.id) ||
+        !['refund', 'resolve'].includes(input.action)) return reply({ error: 'Azione ordine non valida.' }, 400);
+    path += '/' + input.id + '/' + input.action;
   }
   return shopRequest('/admin' + path, { method: 'POST', body: input, privateAccess: true });
 }

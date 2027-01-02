@@ -35,11 +35,12 @@ Se Playwright è installato separatamente, indica la directory `node_modules` co
 `CHROMIUM_EXECUTABLE_PATH`.
 
 Il comando copia i moduli necessari in una directory temporanea e avvia MySQL
-su un socket privato senza rete. Usa la versione del backend che contiene
-la migrazione `20261219160000_storefront_marketplace`.
+su un socket privato senza rete. Usa un checkout del backend con entrambe
+le migrazioni marketplace.
 Ogni gruppo di test usa un database nuovo con dati fittizi. Le prove coprono
 accesso DavverooPay, annunci, foto, offerte, ruoli, navigazione da tastiera,
-interruzioni di rete e migrazione con ordini precedenti. Le email di prova
+interruzioni di rete, entrambe le migrazioni con ordini precedenti e il
+flusso marketplace con Stripe simulato e webhook firmati. Le email di prova
 restano in memoria. Per contatti e offerte si controllano destinatario, oggetto
 e testo del link email. Alla fine il comando spegne MySQL e rimuove i file
 temporanei. Un errore restituisce un codice di uscita diverso da zero.
@@ -48,14 +49,21 @@ temporanei. Un errore restituisce un codice di uscita diverso da zero.
 
 Il frontend e le API proxy sono distribuiti su Vercel. Il backend Express e
 MySQL si trovano nel progetto privato `davveroo-backend` su `api.davveroo.it`.
-Il rilascio del backend comprende l’accesso con le credenziali DavverooPay e
-la migrazione `20261219160000_storefront_marketplace`.
-Prima del rilascio controlla le migrazioni pendenti e confrontale con lo schema
-presente sul server. L’aggiornamento degli annunci aggiunge il collegamento
-all’attività, l’email pubblica e disattiva il checkout. Dopo la migrazione,
-rigenera il client Prisma e riavvia l’API con il suo processo di rilascio.
-Se il servizio annunci è indisponibile, il sito può ancora mostrare il nome
-dell’attività verificata da DavverooPay e consente di riprovare o uscire.
+Nel checkout di rilascio del backend applica le patch nell’ordine indicato.
+
+1. La migrazione `20261219160000_storefront_marketplace` collega gli annunci
+   alle attività e introduce le rotte venditore. Disattiva la creazione di
+   ordini tramite il checkout precedente.
+2. La migrazione `20270102143000_storefront_transactions` introduce le API
+   marketplace.
+
+Controlla lo stato di Prisma e le migrazioni pendenti sul server prima di
+applicarle. Dopo la migrazione rigenera il client Prisma, riavvia il backend
+con il suo processo di rilascio e distribuisci il proxy Vercel. Il catalogo
+aggiornato include il campo `seller`. Una sessione DavverooPay valida può
+mostrare `listingsUnavailable: true` durante un disservizio degli annunci.
+I log Vercel riportano lo stato HTTP del backend e la presenza della
+variabile di servizio.
 
 Il proxy usa la variabile Vercel `DAVVEROO_SHOP_SERVICE_TOKEN`, con lo stesso
 valore di `STOREFRONT_ADMIN_TOKEN` nel backend. Le credenziali venditore vengono
@@ -96,24 +104,56 @@ costituisce un ordine. Il riepilogo acquisto è chiaramente un'anteprima, con
 spedizione e totale non calcolati e pagamento disattivato. Gli ordini storici
 mostrano soltanto lo stato e l'eventuale codice di tracciamento registrati.
 
-Per completare il flusso marketplace, coordinare il backend:
-- Rilasciare e verificare la migrazione marketplace, l'identità venditore e il
-  servizio annunci, prima di consentire nuove pubblicazioni reali.
-- Conversazioni e messaggi persistenti: ID cliente e attività derivati dalle
-  rispettive sessioni, isolamento in lettura/scrittura, notifiche, rate limit,
-  segnalazioni e moderazione. Offerte persistenti con prezzo in centesimi,
-  variante, disponibilità, scadenza, accettazione/rifiuto e idempotenza.
-- Ordini e checkout: preventivo del totale calcolato sul server, scorte
-  atomiche, attività destinataria verificata, autorizzazione del modello
-  Stripe Connect, webhook firmati e idempotenti, riconciliazione/rimborsi.
-  Nessun fallback verso la piattaforma per un destinatario non valido.
-- Consegna/ritiro: costo e modalità confermati prima del pagamento, corriere
-  e codice tracking, eventi di spedizione affidabili, consegna confermata,
-  assistenza e contestazioni. Un codice tracking non prova la consegna.
-- Qualunque protezione acquisti, ritenzione fondi o rilascio dopo consegna
-  richiede una soluzione e condizioni approvate; non presentarla come attiva
-  sulla base del solo checkout.
-- Aggiungere collaudi con due account, un annuncio vero autorizzato e ambiente
-  di pagamento test, poi attivare il flusso reale solo dopo esito positivo.
+Le API marketplace qui sotto gestiscono le transazioni. Il collegamento
+delle schermate alle API richiede un aggiornamento del frontend.
 
 Test puntuali senza DB: `node --test tests/check-marketplace-flow.mjs tests/check-storefront-release.mjs`.
+
+## API marketplace
+
+Il proxy usa `/api/account?action=marketplace&resource=…` per il cliente e
+`/api/seller?action=marketplace&resource=…` per il venditore. Usa il cookie
+della rispettiva area e JSON per le richieste POST dalla stessa origine.
+Gli importi sono interi in centesimi di euro.
+
+| Metodo e risorsa | Uso |
+| --- | --- |
+| `GET threads`, `GET threads/{id}` | Elenco delle conversazioni e dettaglio con messaggi e offerte. Usa `page` per l’elenco e `before` con `nextBefore` per i messaggi precedenti. |
+| `POST threads` | Il cliente apre una conversazione con `listingId`. |
+| `POST threads/{id}/messages` | Invia un messaggio con `message`. |
+| `POST threads/{id}/offers` | Cliente o venditore propone `itemAmount` e `shippingAmount`. |
+| `POST offers/{id}/decision` | Il destinatario usa `action: "accept"` o `"reject"`. L’autore può usare `"cancel"` mentre l’offerta è in attesa. L’accettazione riserva una unità e restituisce l’ordine. Le offerte gestiscono gli annunci singoli. |
+| `GET orders`, `GET orders/{id}` | Elenco paginato e dettaglio degli ordini marketplace. |
+| `POST orders/{id}/checkout` | Il cliente indica `country` e riceve l’URL Stripe Checkout. Il checkout raccoglie l’indirizzo. Il webhook conferma il pagamento. |
+| `POST orders/{id}/ship` | Il venditore di un ordine pagato registra `carrier` e `trackingCode`. |
+| `POST orders/{id}/receive`, `POST orders/{id}/dispute` | Il cliente conferma la ricezione o apre una contestazione con `reason`. |
+| `GET notifications`, `POST notifications/read` | Notifiche in-app con conteggio non lette e cursore `after`. Il POST riceve `ids` per segnarle come lette. |
+
+L’assistenza usa la sessione amministratore e `GET /admin?dati=marketplace`
+con `disputed=true` per filtrare le contestazioni aperte. Allo stesso URL
+invia `POST` con `id`, `action: "resolve"` e `resolution` per chiudere una
+contestazione, oppure con `action: "refund"` per rimborsare l’importo residuo.
+Il venditore inserisce manualmente i dati della spedizione. Una protezione
+acquisti richiede un progetto e un’approvazione dedicati.
+
+## Stripe Connect
+
+Imposta `STOREFRONT_ORIGIN` sull’origine HTTPS dello storefront. Per la
+piattaforma usata dall’attività, configura la relativa chiave Stripe
+(`STRIPE_SECRET_KEY` per `default`, `STRIPE_SECRET_KEY2` per `dojo`) e il
+segreto Connect (`STOREFRONT_CONNECT_WEBHOOK_SECRET` o
+`STOREFRONT_CONNECT_WEBHOOK_SECRET_DOJO`). Il checkout esegue un addebito
+diretto sul conto Connect dell’attività e blocca il conto piattaforma o un
+conto privo di capacità di pagamento. Stripe Checkout gestisce il pagamento
+con carta. Le prenotazioni scadono dopo 24 ore senza avvio del pagamento.
+La sessione Checkout ha una finestra di 45 minuti. Il backend riconcilia
+pagamenti e rimborsi sul conto Connect registrato per l’ordine.
+
+In Stripe configura l’origine degli eventi su **Account collegati** e
+usa `/api/storefront/connect/webhook/default` o
+`/api/storefront/connect/webhook/dojo` su `api.davveroo.it`. Sottoscrivi
+`checkout.session.completed`, `checkout.session.expired`,
+`charge.refunded`, `refund.created`, `refund.updated`, `refund.failed`
+e `charge.dispute.created`, `charge.dispute.updated`,
+`charge.dispute.closed`. Esegui una transazione e un rimborso in Stripe
+Test Mode su un conto collegato prima di abilitare i pagamenti reali.

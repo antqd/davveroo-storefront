@@ -1,4 +1,5 @@
 import { businessProfile, readBody, reply, sellerCodeLogin, sellerLogin, shopRequest } from './shop.mjs';
+import { marketplaceRequest } from '../marketplace-proxy.mjs';
 
 const cookieName = '__Host-davveroo-seller';
 const jwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
@@ -27,7 +28,7 @@ function sellerResponse(response) {
 
 async function dashboardFor(bearer) {
   const dashboard = await shopSeller('', bearer);
-  if (![401, 404, 502, 503].includes(dashboard.status)) return dashboard;
+  if (![401, 404, 500, 502, 503].includes(dashboard.status)) return dashboard;
 
   // A verified DavverooPay session can identify the business even when the
   // listings service is offline. This grants no access to listings or photos.
@@ -37,6 +38,10 @@ async function dashboardFor(bearer) {
   const business = data?.business;
   if (!data?.ok || !Number.isSafeInteger(business?.id) || business.id <= 0 ||
       typeof business.name !== 'string') return dashboard;
+  console.warn('[storefront seller] listings unavailable', {
+    upstreamStatus: dashboard.status,
+    serviceTokenConfigured: Boolean(process.env.DAVVEROO_SHOP_SERVICE_TOKEN),
+  });
   return reply({ business: { id: business.id, name: business.name }, listingsUnavailable: true });
 }
 
@@ -44,6 +49,7 @@ export async function handle(request) {
   const url = new URL(request.url);
   const action = url.searchParams.get('action') || 'list';
   const bearer = bearerFrom(request);
+  if (action === 'marketplace') return marketplaceRequest(request, url, { bearer });
   if (request.method === 'GET') {
     if (action !== 'list' && action !== 'image') return reply({ error: 'Azione non valida.' }, 405);
     if (!bearer) return reply({ error: 'Accedi per continuare.' }, 401);
